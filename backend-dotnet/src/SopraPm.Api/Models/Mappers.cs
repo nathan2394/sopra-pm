@@ -44,6 +44,8 @@ public static class Mappers
         OwnerId = r.OwnerId,
         Color = r.Color,
         Status = r.Status,
+        StartDate = IsoDate(r.StartDate),
+        TargetDate = IsoDate(r.TargetDate),
         CreatedAt = Iso(r.CreatedAt),
     };
 
@@ -69,7 +71,19 @@ public static class Mappers
         Status = r.Status,
         Notes = r.Notes,
         Url = r.Url,
+        PhaseOrder = r.PhaseOrder,
+        ReleaseCode = r.ReleaseCode,
+        DeploymentEnvironment = r.DeploymentEnvironment,
+        DeploymentStatus = r.DeploymentStatus,
+        DeploymentDate = Iso(r.DeploymentDate),
         AttachmentCount = r.AttachmentCount,
+        TaskSummary = new TaskSummaryDto
+        {
+            Total = r.TaskTotal,
+            Complete = r.TaskComplete,
+            Incomplete = r.TaskTotal - r.TaskComplete,
+            Blocked = r.TaskBlocked,
+        },
         CreatedAt = Iso(r.CreatedAt),
         UpdatedAt = Iso(r.UpdatedAt),
     };
@@ -93,6 +107,11 @@ public static class Mappers
         AssigneeId = r.AssigneeId,
         Status = TaskEndpoints.Normalize(r.Status),
         Blocker = r.Blocker,
+        WorkDate = IsoDate(r.WorkDate),
+        CompletedAt = Iso(r.CompletedAt),
+        DailyNote = r.DailyNote,
+        EstimatedHours = r.EstimatedHours,
+        ActualHours = r.ActualHours,
         CreatedAt = Iso(r.CreatedAt),
         UpdatedAt = Iso(r.UpdatedAt),
     };
@@ -105,6 +124,9 @@ public static class Mappers
         AssigneeId = r.AssigneeId,
         Status = TaskEndpoints.Normalize(r.Status),
         Blocker = r.Blocker,
+        WorkDate = IsoDate(r.WorkDate),
+        CompletedAt = Iso(r.CompletedAt),
+        DailyNote = r.DailyNote,
         CreatedAt = Iso(r.CreatedAt),
         UpdatedAt = Iso(r.UpdatedAt),
         ItemWbRef = r.ItemWbRef,
@@ -132,6 +154,27 @@ public static class Mappers
         ProjectName = string.IsNullOrWhiteSpace(r.ProjectName) ? "Unassigned project" : r.ProjectName,
         ProjectCode = r.ProjectCode,
         ProjectColor = r.ProjectColor,
+    };
+
+    public static SupportDto ToDto(this SupportRow r) => new()
+    {
+        Id = r.Id,
+        SourceTaskId = r.SourceTaskId,
+        RequesterId = r.RequesterId,
+        TargetMemberId = r.TargetMemberId,
+        Message = r.Message,
+        Status = r.Status ?? "WAITING",
+        CreatedAt = Iso(r.CreatedAt),
+        ResolvedAt = Iso(r.ResolvedAt),
+        TaskTitle = r.TaskTitle,
+        TaskBlocker = r.TaskBlocker,
+        BacklogItemId = r.BacklogItemId,
+        ItemWbRef = r.ItemWbRef,
+        ItemTitle = r.ItemTitle,
+        ProjectName = r.ProjectName,
+        ProjectCode = r.ProjectCode,
+        RequesterName = r.RequesterName,
+        TargetMemberName = r.TargetMemberName,
     };
 
     public static ActivityDto ToDto(this ActivityRow r) => new()

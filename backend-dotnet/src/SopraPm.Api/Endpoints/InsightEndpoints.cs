@@ -64,7 +64,7 @@ public static class InsightEndpoints
         var tasks = await db.FetchAllAsync<DailyTaskRow>(
             """
             SELECT t.Id, t.Title, t.BacklogItemId, t.AssigneeId, t.[Status], t.Blocker,
-                   t.CreatedAt, t.UpdatedAt,
+                   t.WorkDate, t.CompletedAt, t.DailyNote, t.CreatedAt, t.UpdatedAt,
                    b.WbRef AS ItemWbRef, b.Title AS ItemTitle, b.[Status] AS ItemStatus,
                    b.ProjectId, p.Name AS ProjectName, p.Code AS ProjectCode, p.Color AS ProjectColor,
                    m.Name AS AssigneeName, m.Role AS AssigneeRole, m.AvatarColor AS AssigneeColor
@@ -72,8 +72,8 @@ public static class InsightEndpoints
               INNER JOIN dbo.BacklogItems b ON b.Id = t.BacklogItemId
               LEFT  JOIN dbo.Projects p     ON p.Id = b.ProjectId
               LEFT  JOIN dbo.TeamMembers m  ON m.Id = t.AssigneeId
-             WHERE (CAST(t.CreatedAt AS DATE) BETWEEN CAST(@p0 AS DATE) AND CAST(@p1 AS DATE))
-                OR (CAST(t.UpdatedAt AS DATE) BETWEEN CAST(@p0 AS DATE) AND CAST(@p1 AS DATE))
+             -- The week a task was worked, per migration 008.
+             WHERE t.WorkDate BETWEEN CAST(@p0 AS DATE) AND CAST(@p1 AS DATE)
              ORDER BY p.Name, b.WbRef, t.Id
             """,
             SqlParams.Positional(from, to));

@@ -100,6 +100,8 @@ public sealed class ProjectDto
     public int? OwnerId { get; set; }
     public string Color { get; set; } = "#0033CC";
     public string Status { get; set; } = "Active";
+    public string? StartDate { get; set; }
+    public string? TargetDate { get; set; }
     public string? CreatedAt { get; set; }
 }
 
@@ -147,9 +149,18 @@ public sealed class BacklogItemDto
     public string Status { get; set; } = "Backlog";
     public string? Notes { get; set; }
     public string? Url { get; set; }
+    /// <summary>Roadmap ordering within the project; derived from the phase number.</summary>
+    public int? PhaseOrder { get; set; }
+    /// <summary>Lightweight release grouping — several items share one code.</summary>
+    public string? ReleaseCode { get; set; }
+    public string? DeploymentEnvironment { get; set; }
+    public string? DeploymentStatus { get; set; }
+    public string? DeploymentDate { get; set; }
     /// <summary>How many files are attached. The files themselves come from
     /// GET /api/backlog/{id}/attachments.</summary>
     public int AttachmentCount { get; set; }
+    /// <summary>Task roll-up, so a list view never has to fetch tasks per row.</summary>
+    public TaskSummaryDto TaskSummary { get; set; } = new();
     public string? CreatedAt { get; set; }
     public string? UpdatedAt { get; set; }
 }
@@ -176,6 +187,7 @@ public sealed class BacklogItemCreate
     public string Status { get; set; } = "Backlog";
     public string? Notes { get; set; }
     public string? Url { get; set; }
+    public string? ReleaseCode { get; set; }
 }
 
 // NOTE: there is deliberately no BacklogItemUpdate DTO. PATCH /api/backlog/{id}
@@ -215,6 +227,12 @@ public sealed class TaskDto
     public int AssigneeId { get; set; }
     public string Status { get; set; } = "Incomplete";
     public string? Blocker { get; set; }
+    /// <summary>The day this work is planned for — the basis of the daily view.</summary>
+    public string? WorkDate { get; set; }
+    public string? CompletedAt { get; set; }
+    public string? DailyNote { get; set; }
+    public decimal? EstimatedHours { get; set; }
+    public decimal? ActualHours { get; set; }
     public string? CreatedAt { get; set; }
     public string? UpdatedAt { get; set; }
 }
@@ -225,6 +243,11 @@ public sealed class TaskCreate
     public int? AssigneeId { get; set; }
     public string? Status { get; set; }
     public string? Blocker { get; set; }
+    public decimal? EstimatedHours { get; set; }
+    public decimal? ActualHours { get; set; }
+    /// <summary>Defaults to today when the caller does not say.</summary>
+    public string? WorkDate { get; set; }
+    public string? DailyNote { get; set; }
 }
 
 public sealed class TaskUpdate
@@ -233,6 +256,10 @@ public sealed class TaskUpdate
     public int? AssigneeId { get; set; }
     public string? Status { get; set; }
     public string? Blocker { get; set; }
+    public decimal? EstimatedHours { get; set; }
+    public decimal? ActualHours { get; set; }
+    public string? WorkDate { get; set; }
+    public string? DailyNote { get; set; }
 }
 
 public sealed class DailyTaskDto
@@ -243,6 +270,9 @@ public sealed class DailyTaskDto
     public int AssigneeId { get; set; }
     public string Status { get; set; } = "Incomplete";
     public string? Blocker { get; set; }
+    public string? WorkDate { get; set; }
+    public string? CompletedAt { get; set; }
+    public string? DailyNote { get; set; }
     public string? CreatedAt { get; set; }
     public string? UpdatedAt { get; set; }
 
@@ -278,6 +308,47 @@ public sealed class WeeklyInsightDto
     public string To { get; set; } = "";
     public List<DailyTaskDto> Tasks { get; set; } = new();
     public List<ShippedItemDto> ShippedItems { get; set; } = new();
+}
+
+public sealed class TaskSummaryDto
+{
+    public int Total { get; set; }
+    public int Complete { get; set; }
+    public int Incomplete { get; set; }
+    public int Blocked { get; set; }
+}
+
+public sealed class SupportDto
+{
+    public int Id { get; set; }
+    public int SourceTaskId { get; set; }
+    public int RequesterId { get; set; }
+    public int TargetMemberId { get; set; }
+    public string Message { get; set; } = "";
+    public string Status { get; set; } = "WAITING";
+    public string? CreatedAt { get; set; }
+    public string? ResolvedAt { get; set; }
+    public string TaskTitle { get; set; } = "";
+    public string? TaskBlocker { get; set; }
+    public int BacklogItemId { get; set; }
+    public string ItemWbRef { get; set; } = "";
+    public string ItemTitle { get; set; } = "";
+    public string? ProjectName { get; set; }
+    public string? ProjectCode { get; set; }
+    public string? RequesterName { get; set; }
+    public string? TargetMemberName { get; set; }
+}
+
+public sealed class SupportCreate
+{
+    public string? Message { get; set; }
+    public int? TargetMemberId { get; set; }
+    public int? RequesterId { get; set; }
+}
+
+public sealed class SupportUpdate
+{
+    public string? Status { get; set; }
 }
 
 public sealed class CommentCreate

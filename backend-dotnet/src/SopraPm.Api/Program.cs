@@ -130,6 +130,9 @@ api.MapActivityEndpoints();
 api.MapAttachmentEndpoints();
 api.MapTaskEndpoints();
 api.MapInsightEndpoints();
+api.MapSprintMetricsEndpoints();
+api.MapSupportEndpoints();
+api.MapAdminEndpoints();
 api.MapDashboardEndpoints();
 
 var logger = app.Services.GetRequiredService<ILogger<Program>>();

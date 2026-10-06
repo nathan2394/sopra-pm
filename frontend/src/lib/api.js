@@ -115,6 +115,29 @@ export const fetchAttachmentObjectUrl = (attachmentId) =>
 export const deleteAttachment = (attachmentId) =>
   client.delete(`/attachments/${attachmentId}`).then((r) => r.data);
 
+// Sprint commitment metrics (capacity vs committed vs done, carry-over)
+export const fetchSprintMetrics = (sprintId) =>
+  client.get(`/sprints/${sprintId}/metrics`).then((r) => r.data);
+export const carryOverItems = (sprintId, itemIds, targetSprintId) =>
+  client
+    .post(`/sprints/${sprintId}/carry-over`, {
+      item_ids: itemIds,
+      target_sprint_id: targetSprintId ?? null,
+    })
+    .then((r) => r.data);
+
+// Support requests raised off blocked tasks
+export const fetchSupports = (params = {}) =>
+  client.get("/supports", { params }).then((r) => r.data);
+export const requestSupport = (taskId, data) =>
+  client.post(`/tasks/${taskId}/support`, data).then((r) => r.data);
+export const updateSupport = (supportId, status) =>
+  client.patch(`/supports/${supportId}`, { status }).then((r) => r.data);
+
+// Data-quality report
+export const fetchDataIntegrity = () =>
+  client.get("/admin/data-integrity").then((r) => r.data);
+
 // Management roll-up for a period
 export const fetchWeeklyInsight = (from, to) =>
   client.get("/insights/weekly", { params: { from, to } }).then((r) => r.data);

@@ -8,6 +8,7 @@ import {
   fetchSprints,
   fetchProjects,
   updateBacklogItem,
+  fetchSprintMetrics,
 } from "@/lib/api";
 import ItemDialog from "@/components/ItemDialog";
 import { STATUSES, taskStatus } from "@/lib/constants";
@@ -216,6 +217,23 @@ export default function SprintBoard() {
 
   const currentSprint = sprints.find((s) => s.id === selectedSprint);
 
+  // Capacity vs commitment, in story points. Task counts are supporting detail;
+  // the commitment itself is measured in SP.
+  const [metrics, setMetrics] = useState(null);
+  useEffect(() => {
+    if (!selectedSprint) {
+      setMetrics(null);
+      return;
+    }
+    let cancelled = false;
+    fetchSprintMetrics(selectedSprint)
+      .then((m) => !cancelled && setMetrics(m))
+      .catch(() => !cancelled && setMetrics(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSprint, items]);
+
   const today = isoToday();
   const taskStats = useMemo(() => taskStatsByItem(tasks, today), [tasks, today]);
 
@@ -317,6 +335,64 @@ export default function SprintBoard() {
           </div>
         )}
       </div>
+
+      {/* Commitment: capacity, committed and done in story points */}
+      {metrics && (
+        <div
+          className="bg-white border border-slate-200 rounded-sm px-4 py-3 flex items-center gap-6 flex-wrap"
+          data-testid="sprint-commitment"
+        >
+          {[
+            ["Capacity", `${metrics.capacity_sp} SP`, "text-slate-900"],
+            ["Committed", `${metrics.committed_sp} SP`, "text-slate-900"],
+            ["Done", `${metrics.done_sp} SP`, "text-emerald-700"],
+            ["Remaining", `${metrics.remaining_sp} SP`, "text-slate-700"],
+          ].map(([label, value, tone]) => (
+            <div key={label}>
+              <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
+                {label}
+              </div>
+              <div className={`font-display font-black text-lg ${tone}`}>{value}</div>
+            </div>
+          ))}
+
+          <div className="flex-1 min-w-[160px]">
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-slate-500">
+              <span>Sprint progress</span>
+              <span>{metrics.progress}%</span>
+            </div>
+            <div className="w-full bg-slate-100 rounded-sm h-2 overflow-hidden mt-1">
+              <div
+                className="h-full bg-emerald-600"
+                style={{ width: `${Math.min(100, metrics.progress)}%` }}
+              />
+            </div>
+          </div>
+
+          {metrics.over_capacity_sp > 0 && (
+            <span
+              className="text-[10px] font-mono uppercase tracking-widest font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-sm px-2 py-1"
+              data-testid="sprint-over-capacity"
+            >
+              Over capacity +{metrics.over_capacity_sp} SP
+            </span>
+          )}
+
+          <div className="flex items-center gap-3 text-xs">
+            {metrics.risks.blocked > 0 && (
+              <span className="text-red-700 font-semibold">{metrics.risks.blocked} blocked</span>
+            )}
+            {metrics.risks.overdue > 0 && (
+              <span className="text-amber-800 font-semibold">{metrics.risks.overdue} overdue</span>
+            )}
+            {metrics.risks.carry_over_candidates > 0 && (
+              <span className="text-slate-600" data-testid="sprint-carryover">
+                {metrics.risks.carry_over_candidates} carry-over
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Task activity across the sprint */}
       {currentSprint && (

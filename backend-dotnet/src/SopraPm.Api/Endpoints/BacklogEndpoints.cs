@@ -17,8 +17,15 @@ public static class BacklogEndpoints
     internal const string ItemColumns =
         "Id, WbRef, Title, [System], Priority, Quarter, ProjectId, Phase, SprintId, " +
         "DevAssigneeId, QaAssigneeId, UiuxAssigneeId, DataEngAssigneeId, StoryPoints, " +
-        "TargetDate, ActualDate, PercentDone, [Status], Notes, Url, CreatedAt, UpdatedAt, " +
-        "(SELECT COUNT(*) FROM dbo.BacklogAttachments a WHERE a.ItemId = dbo.BacklogItems.Id) AS AttachmentCount";
+        "TargetDate, ActualDate, PercentDone, [Status], Notes, Url, " +
+        "PhaseOrder, ReleaseCode, DeploymentEnvironment, DeploymentStatus, DeploymentDate, CreatedAt, UpdatedAt, " +
+        "(SELECT COUNT(*) FROM dbo.BacklogAttachments a WHERE a.ItemId = dbo.BacklogItems.Id) AS AttachmentCount, " +
+        // Task roll-up computed once in SQL rather than by every caller.
+        "(SELECT COUNT(*) FROM dbo.Tasks t WHERE t.BacklogItemId = dbo.BacklogItems.Id) AS TaskTotal, " +
+        "(SELECT COUNT(*) FROM dbo.Tasks t WHERE t.BacklogItemId = dbo.BacklogItems.Id " +
+        "   AND LOWER(LTRIM(RTRIM(t.[Status]))) IN ('complete','completed','done','closed')) AS TaskComplete, " +
+        "(SELECT COUNT(*) FROM dbo.Tasks t WHERE t.BacklogItemId = dbo.BacklogItems.Id " +
+        "   AND t.Blocker IS NOT NULL AND LTRIM(RTRIM(t.Blocker)) <> '') AS TaskBlocked";
 
     /// <summary>API field -> DB column, for the dynamically built UPDATE.</summary>
     private static readonly Dictionary<string, string> UpdateColumns = new()
@@ -42,6 +49,11 @@ public static class BacklogEndpoints
         ["status"] = "[Status]",
         ["notes"] = "Notes",
         ["url"] = "Url",
+        ["phase_order"] = "PhaseOrder",
+        ["release_code"] = "ReleaseCode",
+        ["deployment_environment"] = "DeploymentEnvironment",
+        ["deployment_status"] = "DeploymentStatus",
+        ["deployment_date"] = "DeploymentDate",
     };
 
     /// <summary>Fields whose changes are auto-logged to dbo.Activity, in log order.</summary>
@@ -74,6 +86,13 @@ public static class BacklogEndpoints
             [FromQuery(Name = "data_eng_assignee_id")] int? dataEngAssigneeId,
             [FromQuery(Name = "project_id")] int? projectId,
             [FromQuery(Name = "phase")] string? phase,
+            [FromQuery(Name = "release_code")] string? releaseCode,
+            [FromQuery(Name = "deployment_status")] string? deploymentStatus,
+            [FromQuery(Name = "target_from")] string? targetFrom,
+            [FromQuery(Name = "target_to")] string? targetTo,
+            [FromQuery(Name = "overdue")] bool? overdue,
+            [FromQuery(Name = "has_blocker")] bool? hasBlocker,
+            [FromQuery(Name = "unplanned")] bool? unplanned,
             Db db) =>
         {
             var where = new List<string>();
@@ -97,6 +116,27 @@ public static class BacklogEndpoints
             Filter("DataEngAssigneeId", dataEngAssigneeId);
             Filter("ProjectId", projectId);
             Filter("Phase", phase);
+            Filter("ReleaseCode", releaseCode);
+            Filter("DeploymentStatus", deploymentStatus);
+
+            if (!string.IsNullOrWhiteSpace(targetFrom))
+            {
+                where.Add($"TargetDate >= CAST({SqlParams.Name(values.Count)} AS DATE)");
+                values.Add(targetFrom);
+            }
+            if (!string.IsNullOrWhiteSpace(targetTo))
+            {
+                where.Add($"TargetDate <= CAST({SqlParams.Name(values.Count)} AS DATE)");
+                values.Add(targetTo);
+            }
+            // Past its target date and still not Done.
+            if (overdue == true)
+                where.Add("TargetDate IS NOT NULL AND TargetDate < CAST(GETDATE() AS DATE) AND [Status] <> 'Done'");
+            // No sprint = unplanned backlog; a status of its own was never needed.
+            if (unplanned == true) where.Add("SprintId IS NULL");
+            if (hasBlocker == true)
+                where.Add("EXISTS (SELECT 1 FROM dbo.Tasks t WHERE t.BacklogItemId = dbo.BacklogItems.Id " +
+                          "AND t.Blocker IS NOT NULL AND LTRIM(RTRIM(t.Blocker)) <> '')");
 
             var sql = $"SELECT {ItemColumns} FROM dbo.BacklogItems";
             if (where.Count > 0) sql += " WHERE " + string.Join(" AND ", where);
@@ -155,6 +195,20 @@ public static class BacklogEndpoints
 
             var updates = new Dictionary<string, object?>(StringComparer.Ordinal);
             foreach (var (key, element) in body) updates[key] = ToClrValue(element);
+
+            // A sprint is a commitment for a timebox that is still open; once it
+            // is Completed, work cannot be moved into it. Unassigning (null) is
+            // always allowed — that returns the item to the unplanned backlog.
+            if (updates.TryGetValue("sprint_id", out var sprintValue) && sprintValue is int sprintId)
+            {
+                var sprint = await db.FetchOneAsync<SprintRow>(
+                    "SELECT * FROM dbo.Sprints WHERE Id=@p0", SqlParams.Positional(sprintId));
+                if (sprint is null)
+                    throw ApiException.BadRequest($"Sprint {sprintId} does not exist");
+                if (string.Equals(sprint.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+                    throw ApiException.BadRequest(
+                        $"{before.WbRef} cannot be assigned to completed sprint {sprint.Name}.");
+            }
 
             // Handle status -> Done auto side-effects
             if (updates.TryGetValue("status", out var newStatus) && (newStatus as string) == "Done")
@@ -264,7 +318,9 @@ public static class BacklogEndpoints
         JsonValueKind.Null or JsonValueKind.Undefined => null,
         JsonValueKind.True => true,
         JsonValueKind.False => false,
-        JsonValueKind.Number => element.TryGetInt32(out var i) ? i : element.GetDouble(),
+        // The cast matters: without it both branches unify to double and every
+        // integer (sprint_id, story_points, assignee ids) is boxed as a float.
+        JsonValueKind.Number => element.TryGetInt32(out var i) ? (object)i : element.GetDouble(),
         JsonValueKind.String => element.GetString(),
         _ => element.GetRawText(),
     };

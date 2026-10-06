@@ -45,6 +45,8 @@ public static class TaskEndpoints
             [FromQuery(Name = "member_id")] int? memberId,
             [FromQuery(Name = "project_id")] int? projectId,
             [FromQuery(Name = "status")] string? status,
+            [FromQuery(Name = "overdue")] bool? overdue,
+            [FromQuery(Name = "has_blocker")] bool? hasBlocker,
             Db db) =>
         {
             var where = new List<string>();
@@ -57,21 +59,28 @@ public static class TaskEndpoints
                 values.Add(value);
             }
 
-            // "That day" means the task was created or last touched on it. Tasks
-            // predate no other date column, so this is what daily activity is.
+            // The day a task is FOR, not the day its row happened to be touched.
+            // Rows created before migration 008 were backfilled from CreatedAt.
             if (!string.IsNullOrWhiteSpace(date))
             {
-                where.Add($"(CAST(t.CreatedAt AS DATE) = CAST({SqlParams.Name(values.Count)} AS DATE)" +
-                          $" OR CAST(t.UpdatedAt AS DATE) = CAST({SqlParams.Name(values.Count)} AS DATE))");
+                where.Add($"t.WorkDate = CAST({SqlParams.Name(values.Count)} AS DATE)");
                 values.Add(date);
             }
+
+            // Still open and the day has passed — what a stand-up should start with.
+            if (overdue == true)
+            {
+                where.Add("t.WorkDate < CAST(GETDATE() AS DATE)");
+                where.Add($"LOWER(LTRIM(RTRIM(t.[Status]))) NOT IN ('complete','completed','done','closed')");
+            }
+            if (hasBlocker == true) where.Add("t.Blocker IS NOT NULL AND LTRIM(RTRIM(t.Blocker)) <> ''");
             Filter("t.AssigneeId = {0}", memberId);
             Filter("b.ProjectId = {0}", projectId);
             Filter("t.[Status] = {0}", status);
 
             var sql = """
                 SELECT t.Id, t.Title, t.BacklogItemId, t.AssigneeId, t.[Status], t.Blocker,
-                       t.CreatedAt, t.UpdatedAt,
+                       t.WorkDate, t.CompletedAt, t.DailyNote, t.CreatedAt, t.UpdatedAt,
                        b.WbRef AS ItemWbRef, b.Title AS ItemTitle, b.[Status] AS ItemStatus,
                        b.ProjectId, p.Name AS ProjectName, p.Code AS ProjectCode, p.Color AS ProjectColor,
                        m.Name AS AssigneeName, m.Role AS AssigneeRole, m.AvatarColor AS AssigneeColor
@@ -91,7 +100,7 @@ public static class TaskEndpoints
         {
             var rows = await db.FetchAllAsync<TaskRow>(
                 """
-                SELECT Id, Title, BacklogItemId, AssigneeId, [Status], Blocker, CreatedAt, UpdatedAt
+                SELECT Id, Title, BacklogItemId, AssigneeId, [Status], Blocker, WorkDate, CompletedAt, DailyNote, EstimatedHours, ActualHours, CreatedAt, UpdatedAt
                   FROM dbo.Tasks
                  WHERE BacklogItemId=@p0
                  ORDER BY Id
@@ -112,14 +121,24 @@ public static class TaskEndpoints
                 "SELECT Id FROM dbo.BacklogItems WHERE Id=@p0", SqlParams.Positional(itemId));
             if (item is null) throw ApiException.NotFound("Item not found");
 
+            // A task always lands on a day. Unstated means today, so the daily
+            // view never has to fall back to guessing from CreatedAt.
+            var workDate = string.IsNullOrWhiteSpace(data.WorkDate)
+                ? DateTime.Today.ToString("yyyy-MM-dd")
+                : data.WorkDate.Trim();
+            var status = Validate(data.Status) ?? Incomplete;
+
             var newId = await db.InsertReturningIdAsync(
                 """
-                INSERT INTO dbo.Tasks (Title, BacklogItemId, AssigneeId, [Status], Blocker)
-                VALUES (@p0, @p1, @p2, @p3, @p4)
+                INSERT INTO dbo.Tasks (Title, BacklogItemId, AssigneeId, [Status], Blocker, WorkDate, DailyNote, CompletedAt, EstimatedHours)
+                VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8)
                 """,
-                SqlParams.Positional(title, itemId, data.AssigneeId,
-                    Validate(data.Status) ?? Incomplete,
-                    string.IsNullOrWhiteSpace(data.Blocker) ? null : data.Blocker));
+                SqlParams.Positional(title, itemId, data.AssigneeId, status,
+                    string.IsNullOrWhiteSpace(data.Blocker) ? null : data.Blocker,
+                    workDate,
+                    string.IsNullOrWhiteSpace(data.DailyNote) ? null : data.DailyNote.Trim(),
+                    status == Complete ? DateTime.Now : (object?)null,
+                    data.EstimatedHours));
 
             return (await FetchTaskAsync(db, newId)).ToDto();
         });
@@ -143,13 +162,30 @@ public static class TaskEndpoints
                 Set("Title", title);
             }
             Set("AssigneeId", data.AssigneeId);
-            Set("[Status]", Validate(data.Status));
+            Set("WorkDate", string.IsNullOrWhiteSpace(data.WorkDate) ? null : data.WorkDate.Trim());
+            Set("EstimatedHours", data.EstimatedHours);
+            Set("ActualHours", data.ActualHours);
 
-            // Blocker is the one field you clear by sending an empty string.
+            // Completing stamps the moment; reopening clears it, so CompletedAt
+            // always means "finished at", never "last touched".
+            var nextStatus = Validate(data.Status);
+            if (nextStatus is not null)
+            {
+                Set("[Status]", nextStatus);
+                fields.Add($"CompletedAt={SqlParams.Name(values.Count)}");
+                values.Add(nextStatus == Complete ? DateTime.Now : (object?)null);
+            }
+
+            // Blocker and the daily note are cleared by sending an empty string.
             if (data.Blocker is not null)
             {
                 fields.Add($"Blocker={SqlParams.Name(values.Count)}");
                 values.Add(data.Blocker.Trim().Length == 0 ? null : data.Blocker.Trim());
+            }
+            if (data.DailyNote is not null)
+            {
+                fields.Add($"DailyNote={SqlParams.Name(values.Count)}");
+                values.Add(data.DailyNote.Trim().Length == 0 ? null : data.DailyNote.Trim());
             }
 
             if (fields.Count > 0)
@@ -180,7 +216,7 @@ public static class TaskEndpoints
     private static async Task<TaskRow> FetchTaskAsync(Db db, int taskId) =>
         await db.FetchOneAsync<TaskRow>(
             """
-            SELECT Id, Title, BacklogItemId, AssigneeId, [Status], Blocker, CreatedAt, UpdatedAt
+            SELECT Id, Title, BacklogItemId, AssigneeId, [Status], Blocker, WorkDate, CompletedAt, DailyNote, EstimatedHours, ActualHours, CreatedAt, UpdatedAt
               FROM dbo.Tasks WHERE Id=@p0
             """,
             SqlParams.Positional(taskId))

@@ -3,6 +3,7 @@ import UserPicker from "@/components/UserPicker";
 import {
   ChartLine,
   ClipboardText,
+  Rocket,
   Presentation,
   Kanban,
   ListChecks,
@@ -22,6 +23,7 @@ const navItems = [
   { to: "/weekly", label: "Weekly Summary", icon: Presentation, testId: "nav-weekly" },
   { to: "/sprints", label: "Sprints", icon: Calendar, testId: "nav-sprints" },
   { to: "/roadmap", label: "Roadmap", icon: GridFour, testId: "nav-roadmap" },
+  { to: "/deployments", label: "Deployments", icon: Rocket, testId: "nav-deployments" },
   { to: "/team", label: "Team", icon: Users, testId: "nav-team" },
 ];
 

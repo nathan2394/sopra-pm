@@ -41,6 +41,8 @@ public sealed class ProjectRow
     public int? OwnerId { get; init; }
     public string Color { get; init; } = "#0033CC";
     public string Status { get; init; } = "Active";
+    public DateTime? StartDate { get; init; }
+    public DateTime? TargetDate { get; init; }
     public DateTime? CreatedAt { get; init; }
 }
 
@@ -66,7 +68,15 @@ public sealed class BacklogItemRow
     public string Status { get; init; } = "Backlog";
     public string? Notes { get; init; }
     public string? Url { get; init; }
+    public int? PhaseOrder { get; init; }
+    public string? ReleaseCode { get; init; }
+    public string? DeploymentEnvironment { get; init; }
+    public string? DeploymentStatus { get; init; }
+    public DateTime? DeploymentDate { get; init; }
     public int AttachmentCount { get; init; }
+    public int TaskTotal { get; init; }
+    public int TaskComplete { get; init; }
+    public int TaskBlocked { get; init; }
     public DateTime? CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
 }
@@ -103,6 +113,11 @@ public sealed class TaskRow
     public int AssigneeId { get; init; }
     public string? Status { get; init; }
     public string? Blocker { get; init; }
+    public DateTime? WorkDate { get; init; }
+    public DateTime? CompletedAt { get; init; }
+    public string? DailyNote { get; init; }
+    public decimal? EstimatedHours { get; init; }
+    public decimal? ActualHours { get; init; }
     public DateTime? CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
 }
@@ -116,6 +131,9 @@ public sealed class DailyTaskRow
     public int AssigneeId { get; init; }
     public string? Status { get; init; }
     public string? Blocker { get; init; }
+    public DateTime? WorkDate { get; init; }
+    public DateTime? CompletedAt { get; init; }
+    public string? DailyNote { get; init; }
     public DateTime? CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
 
@@ -144,4 +162,27 @@ public sealed class ShippedItemRow
     public string? ProjectName { get; init; }
     public string? ProjectCode { get; init; }
     public string? ProjectColor { get; init; }
+}
+
+/// <summary>A support request with the task, item, project and people it concerns.</summary>
+public sealed class SupportRow
+{
+    public int Id { get; init; }
+    public int SourceTaskId { get; init; }
+    public int RequesterId { get; init; }
+    public int TargetMemberId { get; init; }
+    public string Message { get; init; } = "";
+    public string? Status { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? ResolvedAt { get; init; }
+
+    public string TaskTitle { get; init; } = "";
+    public string? TaskBlocker { get; init; }
+    public int BacklogItemId { get; init; }
+    public string ItemWbRef { get; init; } = "";
+    public string ItemTitle { get; init; } = "";
+    public string? ProjectName { get; init; }
+    public string? ProjectCode { get; init; }
+    public string? RequesterName { get; init; }
+    public string? TargetMemberName { get; init; }
 }

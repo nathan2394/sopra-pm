@@ -8,6 +8,7 @@ import Dashboard from "@/pages/Dashboard";
 import Backlog from "@/pages/Backlog";
 import DailyTasks from "@/pages/DailyTasks";
 import WeeklySummary from "@/pages/WeeklySummary";
+import Deployments from "@/pages/Deployments";
 import PublicWeeklyReport from "@/pages/PublicWeeklyReport";
 import SprintBoard from "@/pages/SprintBoard";
 import Sprints from "@/pages/Sprints";
@@ -33,6 +34,7 @@ function App() {
               <Route path="/backlog" element={<Backlog />} />
               <Route path="/daily" element={<DailyTasks />} />
               <Route path="/weekly" element={<WeeklySummary />} />
+              <Route path="/deployments" element={<Deployments />} />
               <Route path="/board" element={<SprintBoard />} />
               <Route path="/sprints" element={<Sprints />} />
               <Route path="/roadmap" element={<Roadmap />} />

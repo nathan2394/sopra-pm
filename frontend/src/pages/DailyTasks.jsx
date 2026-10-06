@@ -26,7 +26,9 @@ const MODES = [
   { value: "until", label: "Open until" },
 ];
 
-const createdOn = (t) => (t.created_at || "").slice(0, 10);
+// The day a task is FOR. Since migration 008 that is an explicit column;
+// created_at remains only as a fallback for anything written before it.
+const workedOn = (t) => (t.work_date || t.created_at || "").slice(0, 10);
 
 const readGroupBy = () => {
   try {
@@ -63,7 +65,7 @@ function ProjectTag({ code, color, title }) {
 
 /** One task row. Which context columns show depends on how the list is grouped. */
 function TaskLine({ task: t, showAssignee = true, showItem = false, showAge = false, onStatus }) {
-  const age = showAge && createdOn(t) ? daysBetween(createdOn(t), isoToday()) : null;
+  const age = showAge && workedOn(t) ? daysBetween(workedOn(t), isoToday()) : null;
   return (
     <div
       className="px-4 py-2 flex items-center gap-3 text-sm"
@@ -104,7 +106,7 @@ function TaskLine({ task: t, showAssignee = true, showItem = false, showAge = fa
           className={`text-[10px] font-mono rounded-sm px-1 py-0.5 shrink-0 ${
             age >= 7 ? "bg-amber-50 text-amber-800 font-bold" : "text-slate-500"
           }`}
-          title={`Created ${createdOn(t)}`}
+          title={`Work date ${workedOn(t)}`}
           data-testid={`daily-task-age-${t.id}`}
         >
           {age === 0 ? "today" : `${age}d open`}
@@ -181,7 +183,7 @@ export default function DailyTasks() {
   }, [mode, date, projectId]);
 
   const scoped = useMemo(
-    () => (mode === "until" ? tasks.filter((t) => createdOn(t) <= until) : tasks),
+    () => (mode === "until" ? tasks.filter((t) => workedOn(t) <= until) : tasks),
     [tasks, mode, until],
   );
 
