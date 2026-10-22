@@ -132,6 +132,7 @@ api.MapTaskEndpoints();
 api.MapInsightEndpoints();
 api.MapSprintMetricsEndpoints();
 api.MapSupportEndpoints();
+api.MapPresentationEndpoints();
 api.MapAdminEndpoints();
 api.MapDashboardEndpoints();
 

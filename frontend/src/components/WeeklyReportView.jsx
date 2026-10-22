@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { taskStatus } from "@/lib/constants";
 
 /**
@@ -54,8 +54,22 @@ const shortDate = (s) =>
 export default function WeeklyReportView({ from, to, data, error, onPrev, onNext }) {
   // { dim: "project" | "member", key } — null means nothing is drilled into.
   const [selected, setSelected] = useState(null);
+  // "tasks" | "videos" — reset on every new selection so a project without
+  // videos never opens on an empty tab.
+  const [panelTab, setPanelTab] = useState("tasks");
 
   const tasks = useMemo(() => data?.tasks || [], [data]);
+  // Videos are the Weekly Presenter entries, and only those. The old
+  // Projects.Videos JSON is deliberately ignored: while both were read, a
+  // video deleted in the module kept showing from the stale copy.
+  const projectVideos = useMemo(() => {
+    const map = new Map();
+    (data?.presentations || []).forEach((v) => {
+      if (!map.has(v.project_id)) map.set(v.project_id, []);
+      map.get(v.project_id).push(v);
+    });
+    return map;
+  }, [data]);
   const shipped = useMemo(() => data?.shipped_items || [], [data]);
 
   const stats = useMemo(() => {
@@ -100,7 +114,17 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
       .sort((a, b) => b.total - a.total);
   };
 
-  const byProject = useMemo(() => group("project"), [tasks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const byProject = useMemo(() => {
+    const rows = group("project");
+    // Projects presented this week come first, most videos first — the ones
+    // with something to watch are the ones management opens.
+    return rows.sort((a, b) => {
+      const va = projectVideos.get(Number(a.key))?.length || 0;
+      const vb = projectVideos.get(Number(b.key))?.length || 0;
+      return vb - va || b.total - a.total;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, projectVideos]);
   const byMember = useMemo(() => group("member"), [tasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Who is needed on each project: distinct people, broken down by role.
@@ -189,7 +213,17 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
       .sort((a, b) => b.total - a.total || b.taskCount - a.taskCount);
   }, [tasks]);
 
+  // Videos belong to a project drill-down, not a member one.
+  const drillVideos =
+    selected?.dim === "project" ? projectVideos.get(Number(selected.key)) || [] : [];
+
   const blockers = tasks.filter((t) => t.blocker);
+
+  // A new selection always opens on Tasks, so a project without videos
+  // never lands on an empty tab.
+  useEffect(() => {
+    setPanelTab("tasks");
+  }, [selected]);
 
   const drill = useMemo(() => {
     if (!selected) return null;
@@ -336,82 +370,90 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
             ))}
           </div>
 
-          {/* 2. What needs a decision */}
-          {blockers.length > 0 && (
-            <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">🛡️</div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Risks &amp; Blockers</h2>
-                  <p className="text-xs text-slate-500">{blockers.length} item(s) need a decision</p>
+          {/* 2+3. What needs a decision, and what landed — one row */}
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              blockers.length > 0 && shipped.length > 0 ? "lg:grid-cols-2" : ""
+            }`}
+            data-testid="report-attention"
+          >
+            {/* 2. What needs a decision */}
+            {blockers.length > 0 && (
+              <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">🛡️</div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Risks &amp; Blockers</h2>
+                    <p className="text-xs text-slate-500">{blockers.length} item(s) need a decision</p>
+                  </div>
                 </div>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {blockers.map((t) => (
-                  <div key={t.id} className="px-6 py-3 text-sm" data-testid={`blocker-${t.id}`}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {t.project_code && (
+                <div className="divide-y divide-slate-100">
+                  {blockers.map((t) => (
+                    <div key={t.id} className="px-6 py-3 text-sm" data-testid={`blocker-${t.id}`}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {t.project_code && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
+                            style={{ backgroundColor: t.project_color || "#64748B" }}
+                          >
+                            {t.project_code}
+                          </span>
+                        )}
+                        <span className="font-semibold text-slate-900">{t.project_name}</span>
+                        <span className="text-slate-300">·</span>
+                        <span className="font-mono text-[10px] text-slate-400">{t.item_wb_ref}</span>
+                        <span className="text-slate-600">{t.item_title}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-1 pl-0.5">
+                        <span className="text-xs text-slate-500">{t.assignee_name}</span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-xs text-slate-600">{t.title}</span>
+                        <span className="text-xs text-red-600">— {t.blocker}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3. What landed */}
+            {shipped.length > 0 && (
+              <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden" data-testid="report-delivered">
+                <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">🚀</div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Delivered This Week</h2>
+                    <p className="text-xs text-slate-500">
+                      {shipped.length} {shipped.length === 1 ? "item" : "items"} completed
+                    </p>
+                  </div>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {shipped.map((i) => (
+                    <div
+                      key={i.id}
+                      className="px-6 py-2.5 flex items-center gap-3 text-sm flex-wrap"
+                      data-testid={`delivered-${i.id}`}
+                    >
+                      {i.project_code && (
                         <span
                           className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
-                          style={{ backgroundColor: t.project_color || "#64748B" }}
+                          style={{ backgroundColor: i.project_color || "#64748B" }}
                         >
-                          {t.project_code}
+                          {i.project_code}
                         </span>
                       )}
-                      <span className="font-semibold text-slate-900">{t.project_name}</span>
+                      <span className="font-semibold text-slate-900">{i.project_name}</span>
                       <span className="text-slate-300">·</span>
-                      <span className="font-mono text-[10px] text-slate-400">{t.item_wb_ref}</span>
-                      <span className="text-slate-600">{t.item_title}</span>
+                      <span className="text-xs text-slate-400 font-mono">{i.wb_ref}</span>
+                      <span className="flex-1 text-slate-700 min-w-[12rem]">{i.title}</span>
+                      <span className="text-xs text-slate-500">{i.actual_date}</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1 pl-0.5">
-                      <span className="text-xs text-slate-500">{t.assignee_name}</span>
-                      <span className="text-slate-300">·</span>
-                      <span className="text-xs text-slate-600">{t.title}</span>
-                      <span className="text-xs text-red-600">— {t.blocker}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* 3. What landed */}
-          {shipped.length > 0 && (
-            <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden" data-testid="report-delivered">
-              <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">🚀</div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Delivered This Week</h2>
-                  <p className="text-xs text-slate-500">
-                    {shipped.length} {shipped.length === 1 ? "item" : "items"} completed
-                  </p>
+                  ))}
                 </div>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {shipped.map((i) => (
-                  <div
-                    key={i.id}
-                    className="px-6 py-2.5 flex items-center gap-3 text-sm flex-wrap"
-                    data-testid={`delivered-${i.id}`}
-                  >
-                    {i.project_code && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
-                        style={{ backgroundColor: i.project_color || "#64748B" }}
-                      >
-                        {i.project_code}
-                      </span>
-                    )}
-                    <span className="font-semibold text-slate-900">{i.project_name}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-xs text-slate-400 font-mono">{i.wb_ref}</span>
-                    <span className="flex-1 text-slate-700 min-w-[12rem]">{i.title}</span>
-                    <span className="text-xs text-slate-500">{i.actual_date}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+              </section>
+            )}
+          </div>
 
           {/* 4. Composition — the summary proper. Detail only on click. */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="report-charts">
@@ -419,104 +461,141 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
               title="Tasks by Project"
               caption={`${byProject.length} projects · click a bar for the full task list`}
               rows={byProject}
+              videos={projectVideos}
               dim="project"
               selected={selected}
               onSelect={setSelected}
               showSummary
             />
-            <StaffingChart
-              byProject={staffing}
-              byMember={load}
-              selected={selected}
-              onSelect={setSelected}
-            />
-          </section>
-
-          {/* 5. Drill-down, only when asked for */}
-          {drill && (
-            <section
-              className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden"
-              data-testid="report-drill"
-            >
-              <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-                <span
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold text-white"
-                  style={{ backgroundColor: drill.color || "#64748B" }}
-                >
-                  {(drill.tag || drill.label).slice(0, 3).toUpperCase()}
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">{drill.label}</h2>
-                  <p className="text-xs text-slate-500">
-                    {drill.total} tasks · {drill.complete} completed · {drill.incomplete} in progress
-                    {drill.blocked > 0 ? ` · ${drill.blocked} blocked` : ""}
-                  </p>
-                </div>
+            {/* Right column: the picked project's task list. Team Composition
+                by Project is kept in the file but not rendered — see StaffingChart. */}
+            {drill ? (
+          <section
+            className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col max-h-[85vh] min-h-[32rem]"
+            data-testid="report-drill"
+          >
+            <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
+              <span
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold text-white"
+                style={{ backgroundColor: drill.color || "#64748B" }}
+              >
+                {(drill.tag || drill.label).slice(0, 3).toUpperCase()}
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">{drill.label}</h2>
+                <p className="text-xs text-slate-500">
+                  {drill.total} tasks · {drill.complete} completed · {drill.incomplete} in progress
+                  {drill.blocked > 0 ? ` · ${drill.blocked} blocked` : ""}
+                </p>
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                {drillVideos.length > 0 && (
+                  <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                    {[
+                      ["tasks", `Tasks ${drill.total}`],
+                      ["videos", `Videos ${drillVideos.length}`],
+                    ].map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setPanelTab(v)}
+                        className={`px-2.5 h-7 text-[11px] font-semibold ${
+                          panelTab === v ? "bg-slate-800 text-white" : "bg-white text-slate-500"
+                        }`}
+                        data-testid={`drill-tab-${v}`}
+                        aria-pressed={panelTab === v}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelected(null)}
-                  className="ml-auto text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg border border-slate-200"
+                  className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg border border-slate-200"
                   data-testid="report-drill-close"
                 >
                   Close
                 </button>
               </div>
-              <div className="divide-y divide-slate-200">
-                {drillGroups.map((g) => (
-                  <div key={g.id} data-testid={`drill-item-${g.id}`}>
-                    {/* The backlog item this work sits under */}
-                    <div className="px-6 py-2 bg-slate-50 flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-[10px] font-bold text-slate-500">
-                        {g.wbRef}
-                      </span>
-                      <span className="text-sm font-semibold text-slate-900">{g.title}</span>
-                      {selected.dim === "member" && g.projectName && (
-                        <>
-                          <span className="text-slate-300">·</span>
-                          <span className="text-xs text-slate-500">{g.projectName}</span>
-                        </>
-                      )}
-                      <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                        {g.done}/{g.tasks.length} done · {g.status}
-                      </span>
-                    </div>
-
-                    <table className="w-full text-sm">
-                      <tbody className="divide-y divide-slate-100">
-                        {g.tasks.map((t) => {
-                          const done = taskStatus(t.status) === "Complete";
-                          return (
-                            <tr key={t.id} data-testid={`report-drill-task-${t.id}`}>
-                              <td className="px-6 py-2 text-slate-600 whitespace-nowrap w-44 align-top">
-                                {t.assignee_name}
-                              </td>
-                              <td className="px-3 py-2 text-slate-700">
-                                {t.title}
-                                {t.blocker && (
-                                  <span className="text-red-600 text-xs"> — {t.blocker}</span>
-                                )}
-                              </td>
-                              <td className="px-6 py-2 w-32 align-top">
-                                <span
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                                    done
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-blue-50 text-blue-700"
-                                  }`}
-                                >
-                                  {done ? "Completed" : "In Progress"}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+            </div>
+            {panelTab === "videos" && drillVideos.length > 0 ? (
+              <VideoPanel videos={drillVideos} />
+            ) : (
+            <div className="divide-y divide-slate-200 overflow-y-auto">
+              {drillGroups.map((g) => (
+                <div key={g.id} data-testid={`drill-item-${g.id}`}>
+                  {/* The backlog item this work sits under */}
+                  <div className="px-6 py-2 bg-slate-50 flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-[10px] font-bold text-slate-500">
+                      {g.wbRef}
+                    </span>
+                    <span className="text-sm font-semibold text-slate-900">{g.title}</span>
+                    {selected.dim === "member" && g.projectName && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-xs text-slate-500">{g.projectName}</span>
+                      </>
+                    )}
+                    <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-slate-500">
+                      {g.done}/{g.tasks.length} done · {g.status}
+                    </span>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+
+                  <table className="w-full text-sm">
+                    <tbody className="divide-y divide-slate-100">
+                      {g.tasks.map((t) => {
+                        const done = taskStatus(t.status) === "Complete";
+                        return (
+                          <tr key={t.id} data-testid={`report-drill-task-${t.id}`}>
+                            <td className="px-6 py-2 text-slate-600 whitespace-nowrap w-44 align-top">
+                              {t.assignee_name}
+                            </td>
+                            <td className="px-3 py-2 text-slate-700">
+                              {t.title}
+                              {t.blocker && (
+                                <span className="text-red-600 text-xs"> — {t.blocker}</span>
+                              )}
+                            </td>
+                            <td className="px-6 py-2 w-32 align-top">
+                              <span
+                                className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                                  done
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-blue-50 text-blue-700"
+                                }`}
+                              >
+                                {done ? "Completed" : "In Progress"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+            )}
+          </section>
+            ) : (
+              <section
+                className="bg-white rounded-2xl shadow-sm border border-slate-200/80 flex items-center justify-center p-10 text-center"
+                data-testid="report-drill-empty"
+              >
+                <div>
+                  <div className="text-2xl mb-2">📋</div>
+                  <p className="text-sm font-semibold text-slate-700">No project selected</p>
+                  <p className="text-xs text-slate-500 mt-1 max-w-[18rem]">
+                    Click a bar on the left to list that project&rsquo;s backlog items and
+                    the tasks under them.
+                  </p>
+                </div>
+              </section>
+            )}
+          </section>
+
 
           <footer className="text-center text-xs text-slate-400 pb-4">
             SOPRA PM · generated {longDate(iso(new Date()))}
@@ -532,7 +611,243 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
  * incomplete. Horizontal because the category labels are names, not dates.
  * Each row is a button — clicking drills into its tasks.
  */
-function CompositionChart({ title, caption, rows, dim, selected, onSelect, showSummary }) {
+/**
+ * The project's videos: one playing in the middle, the rest listed underneath.
+ *
+ * Autoplay is requested, but browsers only honour it without a user gesture
+ * when the player is muted — so the first video loads muted and anything the
+ * viewer picks afterwards plays with sound, their click being the gesture.
+ */
+/**
+ * Descriptions run to a dozen lines of release notes, which pushed the player
+ * off screen. Three lines by default, expandable — and the toggle only appears
+ * when there is actually more to read.
+ */
+function VideoDescription({ text, videoId }) {
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const ref = useRef(null);
+
+  // A new video starts collapsed again.
+  useEffect(() => setOpen(false), [videoId]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // Only measurable while clamped; expanded, scrollHeight equals clientHeight.
+    if (!el || open) return;
+    setClipped(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+
+  if (!text) return null;
+
+  return (
+    <div className="mt-2">
+      <p
+        ref={ref}
+        className="text-sm text-slate-600 whitespace-pre-line"
+        style={
+          open
+            ? undefined
+            : {
+                display: "-webkit-box",
+                WebkitBoxOrient: "vertical",
+                WebkitLineClamp: 3,
+                overflow: "hidden",
+              }
+        }
+        data-testid="video-description"
+      >
+        {text}
+      </p>
+      {(clipped || open) && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="mt-1 text-xs font-semibold text-[#0033CC] hover:underline"
+          data-testid="video-description-toggle"
+          aria-expanded={open}
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function VideoPanel({ videos }) {
+  const [current, setCurrent] = useState(0);
+  const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    setCurrent(0);
+    setTouched(false);
+  }, [videos]);
+
+  if (!videos || videos.length === 0) {
+    return (
+      <div className="p-10 text-center text-sm text-slate-400">
+        No videos for this project yet.
+      </div>
+    );
+  }
+
+  const video = videos[Math.min(current, videos.length - 1)];
+  const params = new URLSearchParams({
+    autoplay: "1",
+    mute: touched ? "0" : "1",
+    rel: "0",
+    modestbranding: "1",
+  });
+
+  return (
+    <div className="flex flex-col min-h-0 flex-1" data-testid="video-panel">
+      <div className="flex-1 min-h-0 overflow-y-auto">
+      {/* Who is presenting and what they are showing, read before it plays */}
+      <div className="px-6 pt-4 pb-3 border-b border-slate-200/80" data-testid="video-caption">
+        <div className="flex items-start gap-3">
+          {video.presenter_name && (
+            <span
+              className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold text-white font-mono bg-slate-700"
+              title={video.presenter_name}
+            >
+              {video.presenter_name.slice(0, 2).toUpperCase()}
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-slate-900">
+              {video.title || "Untitled video"}
+            </div>
+            <div className="text-xs text-slate-500">
+              {video.presenter_name ? (
+                <>
+                  Presented by{" "}
+                  <span className="font-semibold text-slate-700">{video.presenter_name}</span>
+                </>
+              ) : (
+                "No presenter recorded"
+              )}
+              {video.week_start ? ` · week of ${video.week_start}` : ""}
+            </div>
+          </div>
+        </div>
+        <VideoDescription text={video.description} videoId={video.video_id} />
+      </div>
+
+      <div className="bg-slate-900 shrink-0">
+        <div className="relative w-full" style={{ paddingTop: "56.25%" }}>
+          <iframe
+            key={`${video.video_id}-${touched}`}
+            src={`https://www.youtube-nocookie.com/embed/${video.video_id}?${params}`}
+            title={video.title || "Project video"}
+            className="absolute inset-0 w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            frameBorder="0"
+            data-testid="video-frame"
+          />
+        </div>
+      </div>
+
+      <div className="px-6 py-2.5 border-b border-slate-200/80 shrink-0">
+        <a
+          href={video.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-[11px] text-slate-400 hover:text-blue-600 break-all"
+        >
+          {video.url}
+        </a>
+      </div>
+
+      </div>
+
+      {videos.length > 1 && (
+        <div
+          className="flex flex-col shrink-0 max-h-[32%] border-t border-slate-200"
+          data-testid="video-playlist"
+        >
+          <div className="px-6 py-2 bg-slate-50 border-b border-slate-200/80 text-[10px] font-mono uppercase tracking-widest text-slate-500 shrink-0">
+            Playlist · {videos.length} videos
+          </div>
+          <div className="divide-y divide-slate-100 overflow-y-auto min-h-0">
+          {videos.map((v, i) => (
+            <button
+              key={v.video_id}
+              type="button"
+              onClick={() => {
+                setCurrent(i);
+                setTouched(true); // their click is the gesture that allows sound
+              }}
+              className={`w-full text-left px-6 py-2.5 flex items-center gap-3 hover:bg-slate-50 ${
+                i === current ? "bg-slate-50" : ""
+              }`}
+              data-testid={`video-pick-${v.video_id}`}
+            >
+              <img
+                src={`https://i.ytimg.com/vi/${v.video_id}/default.jpg`}
+                alt=""
+                className="w-16 h-9 object-cover rounded-sm bg-slate-200 shrink-0"
+                loading="lazy"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm text-slate-800 truncate">
+                  {v.title || "Untitled video"}
+                </span>
+                <span className="block text-[10px] text-slate-400">
+                  {v.presenter_name || v.video_id}
+                </span>
+              </span>
+              {i === current && (
+                <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-blue-600">
+                  playing
+                </span>
+              )}
+            </button>
+          ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Says at a glance that a project has recordings, and who presented them, so
+ * management can see which bars are worth opening before clicking any of them.
+ */
+function VideoBadge({ videos }) {
+  if (!videos?.length) return null;
+
+  const presenters = [...new Set(videos.map((v) => v.presenter_name).filter(Boolean))];
+  const who =
+    presenters.length === 0
+      ? null
+      : presenters.length === 1
+        ? presenters[0]
+        : `${presenters[0]} +${presenters.length - 1}`;
+
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#0033CC] text-white text-[11px] font-bold shadow-sm shrink-0"
+      data-testid="chart-video-badge"
+      title={
+        presenters.length
+          ? `${videos.length} video(s) · ${presenters.join(", ")}`
+          : `${videos.length} video(s)`
+      }
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M1 1 L9 5 L1 9 Z" fill="currentColor" />
+      </svg>
+      {videos.length}
+      {who && (
+        <span className="font-semibold truncate max-w-[8rem] text-white/90">{who}</span>
+      )}
+    </span>
+  );
+}
+
+function CompositionChart({ title, caption, rows, videos, dim, selected, onSelect, showSummary }) {
   const max = Math.max(1, ...rows.map((r) => r.total));
 
   return (
@@ -578,9 +893,12 @@ function CompositionChart({ title, caption, rows, dim, selected, onSelect, showS
                     ⚠ {r.blocked}
                   </span>
                 )}
-                {/* Direct label — the total, not a number on every segment. */}
-                <span className="ml-auto text-xs font-bold text-slate-700 tabular-nums">
-                  {r.total}
+                <span className="ml-auto flex items-center gap-2">
+                  <VideoBadge videos={videos?.get(Number(r.key))} />
+                  {/* Direct label — the total, not a number on every segment. */}
+                  <span className="text-xs font-bold text-slate-700 tabular-nums text-right min-w-[1.5rem]">
+                    {r.total}
+                  </span>
                 </span>
               </div>
 
@@ -694,6 +1012,10 @@ function WeekNarrative({ row }) {
  * segment is also named in the line below it, because three role hues sit under
  * 3:1 on white and colour must never be the only channel.
  */
+// Not rendered at the moment: the right-hand column shows the selected
+// project's task list instead. Kept intact so the view can be restored by
+// dropping <StaffingChart byProject={staffing} byMember={load} ... /> back in.
+// eslint-disable-next-line no-unused-vars
 function StaffingChart({ byProject, byMember, selected, onSelect }) {
   const [view, setView] = useState("project");
   const rows = view === "project" ? byProject : byMember;

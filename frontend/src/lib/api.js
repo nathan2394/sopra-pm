@@ -155,6 +155,17 @@ export const deleteTask = (taskId) =>
   client.delete(`/tasks/${taskId}`).then((r) => r.data);
 
 // Projects
+// Weekly Presenter: who presented which project in which week, and the
+// recording. Also the source of the videos on the weekly dashboard.
+export const fetchPresentations = (params = {}) =>
+  client.get("/presentations", { params }).then((r) => r.data);
+export const createPresentation = (data) =>
+  client.post("/presentations", data).then((r) => r.data);
+export const updatePresentation = (id, data) =>
+  client.patch(`/presentations/${id}`, data).then((r) => r.data);
+export const deletePresentation = (id) =>
+  client.delete(`/presentations/${id}`).then((r) => r.data);
+
 export const fetchProjects = () =>
   client.get("/projects").then((r) => r.data);
 export const createProject = (data) =>

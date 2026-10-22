@@ -102,6 +102,8 @@ public sealed class ProjectDto
     public string Status { get; set; } = "Active";
     public string? StartDate { get; set; }
     public string? TargetDate { get; set; }
+    /// <summary>YouTube links for this project, ready to embed.</summary>
+    public List<ProjectVideoDto> Videos { get; set; } = new();
     public string? CreatedAt { get; set; }
 }
 
@@ -118,6 +120,8 @@ public sealed class ProjectCreate
 
 public sealed class ProjectUpdate
 {
+    /// <summary>Sent whole: the list replaces whatever is stored.</summary>
+    public List<ProjectVideoDto>? Videos { get; set; }
     public string? Name { get; set; }
     public string? Code { get; set; }
     public string? Description { get; set; }
@@ -308,6 +312,10 @@ public sealed class WeeklyInsightDto
     public string To { get; set; } = "";
     public List<DailyTaskDto> Tasks { get; set; } = new();
     public List<ShippedItemDto> ShippedItems { get; set; } = new();
+    /// <summary>Projects, so the public report needs no extra call for names and colours.</summary>
+    public List<ProjectDto> Projects { get; set; } = new();
+    /// <summary>Weekly Presenter entries, which are the videos the dashboard plays.</summary>
+    public List<PresentationDto> Presentations { get; set; } = new();
 }
 
 public sealed class TaskSummaryDto
@@ -316,6 +324,55 @@ public sealed class TaskSummaryDto
     public int Complete { get; set; }
     public int Incomplete { get; set; }
     public int Blocked { get; set; }
+}
+
+/// <summary>One person presenting one project in one week, with the recording.</summary>
+public sealed class PresentationDto
+{
+    public int Id { get; set; }
+    public int ProjectId { get; set; }
+    public int? PresenterId { get; set; }
+    /// <summary>Monday of the week presented, yyyy-MM-dd.</summary>
+    public string? WeekStart { get; set; }
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+    public string Url { get; set; } = "";
+    /// <summary>The 11-character YouTube id, so the client never parses URLs.</summary>
+    public string? VideoId { get; set; }
+    public int SortOrder { get; set; }
+    public string? CreatedAt { get; set; }
+    public string? UpdatedAt { get; set; }
+
+    public string? ProjectName { get; set; }
+    public string? ProjectCode { get; set; }
+    public string? ProjectColor { get; set; }
+    public string? PresenterName { get; set; }
+}
+
+public sealed class PresentationCreate
+{
+    public int ProjectId { get; set; }
+    public int? PresenterId { get; set; }
+    public string? WeekStart { get; set; }
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+    public string? Url { get; set; }
+    public int? SortOrder { get; set; }
+}
+
+/// <summary>
+/// Every field optional: null means "leave alone". Clearing a description is
+/// done by sending an empty string, not null.
+/// </summary>
+public sealed class PresentationUpdate
+{
+    public int? ProjectId { get; set; }
+    public int? PresenterId { get; set; }
+    public string? WeekStart { get; set; }
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+    public string? Url { get; set; }
+    public int? SortOrder { get; set; }
 }
 
 public sealed class SupportDto

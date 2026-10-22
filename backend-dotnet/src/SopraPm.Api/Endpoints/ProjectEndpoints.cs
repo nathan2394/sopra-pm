@@ -51,6 +51,14 @@ public static class ProjectEndpoints
             Set("Color", data.Color);
             Set("[Status]", data.Status);
 
+            // The list is sent whole. An empty array clears it, which is why
+            // this is checked against null rather than going through Set().
+            if (data.Videos is not null)
+            {
+                fields.Add($"Videos={SqlParams.Name(values.Count)}");
+                values.Add(ProjectVideos.Serialize(data.Videos));
+            }
+
             if (fields.Count > 0)
             {
                 values.Add(projectId);

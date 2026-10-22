@@ -89,12 +89,34 @@ public static class InsightEndpoints
             """,
             SqlParams.Positional(from, to));
 
+        // Projects are sent with the report because the public page has no
+        // token and so cannot call /api/projects for them.
+        var projects = await db.FetchAllAsync<ProjectRow>(
+            "SELECT * FROM dbo.Projects ORDER BY Name");
+
+        // Every presentation ever filed, not just this week's: management
+        // opening a project expects its back catalogue of demos, and the
+        // week each one belongs to travels with the row.
+        var presentations = await db.FetchAllAsync<PresentationRow>(
+            """
+            SELECT w.Id, w.ProjectId, w.PresenterId, w.WeekStart, w.Title, w.[Description],
+                   w.VideoUrl, w.VideoId, w.SortOrder, w.CreatedAt, w.UpdatedAt,
+                   p.Name AS ProjectName, p.Code AS ProjectCode, p.Color AS ProjectColor,
+                   m.Name AS PresenterName
+              FROM dbo.WeeklyPresentations w
+              JOIN dbo.Projects p         ON p.Id = w.ProjectId
+              LEFT JOIN dbo.TeamMembers m ON m.Id = w.PresenterId
+             ORDER BY w.WeekStart DESC, w.SortOrder, w.Id
+            """);
+
         return new WeeklyInsightDto
         {
             From = from,
             To = to,
             Tasks = tasks.Select(r => r.ToDto()).ToList(),
             ShippedItems = shipped.Select(r => r.ToDto()).ToList(),
+            Projects = projects.Select(r => r.ToDto()).ToList(),
+            Presentations = presentations.Select(r => r.ToDto()).ToList(),
         };
     }
 }

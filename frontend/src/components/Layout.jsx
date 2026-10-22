@@ -12,6 +12,7 @@ import {
   GridFour,
   Lightning,
   FolderOpen,
+  VideoCamera,
 } from "@phosphor-icons/react";
 
 const navItems = [
@@ -21,6 +22,7 @@ const navItems = [
   { to: "/board", label: "Sprint Board", icon: Kanban, testId: "nav-board" },
   { to: "/daily", label: "Daily Tasks", icon: ClipboardText, testId: "nav-daily" },
   { to: "/weekly", label: "Weekly Summary", icon: Presentation, testId: "nav-weekly" },
+  { to: "/presenters", label: "Weekly Presenter", icon: VideoCamera, testId: "nav-presenters" },
   { to: "/sprints", label: "Sprints", icon: Calendar, testId: "nav-sprints" },
   { to: "/roadmap", label: "Roadmap", icon: GridFour, testId: "nav-roadmap" },
   { to: "/deployments", label: "Deployments", icon: Rocket, testId: "nav-deployments" },
@@ -32,6 +34,7 @@ const TITLES = {
   "/projects": "Projects",
   "/backlog": "Product Backlog",
   "/board": "Sprint Board",
+  "/presenters": "Weekly Presenter",
   "/sprints": "Sprint Management",
   "/roadmap": "Quarterly Roadmap",
   "/team": "Team & Ownership",

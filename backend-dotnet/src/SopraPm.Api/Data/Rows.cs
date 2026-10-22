@@ -43,6 +43,8 @@ public sealed class ProjectRow
     public string Status { get; init; } = "Active";
     public DateTime? StartDate { get; init; }
     public DateTime? TargetDate { get; init; }
+    /// <summary>JSON array of {url, title}; see ProjectVideos.</summary>
+    public string? Videos { get; init; }
     public DateTime? CreatedAt { get; init; }
 }
 
@@ -165,6 +167,27 @@ public sealed class ShippedItemRow
 }
 
 /// <summary>A support request with the task, item, project and people it concerns.</summary>
+/// <summary>A row of dbo.WeeklyPresentations, joined to its project and presenter.</summary>
+public sealed class PresentationRow
+{
+    public int Id { get; init; }
+    public int ProjectId { get; init; }
+    public int? PresenterId { get; init; }
+    public DateTime? WeekStart { get; init; }
+    public string? Title { get; init; }
+    public string? Description { get; init; }
+    public string VideoUrl { get; init; } = "";
+    public string? VideoId { get; init; }
+    public int SortOrder { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+
+    public string? ProjectName { get; init; }
+    public string? ProjectCode { get; init; }
+    public string? ProjectColor { get; init; }
+    public string? PresenterName { get; init; }
+}
+
 public sealed class SupportRow
 {
     public int Id { get; init; }

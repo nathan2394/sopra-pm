@@ -46,6 +46,7 @@ public static class Mappers
         Status = r.Status,
         StartDate = IsoDate(r.StartDate),
         TargetDate = IsoDate(r.TargetDate),
+        Videos = ProjectVideos.Parse(r.Videos),
         CreatedAt = Iso(r.CreatedAt),
     };
 
@@ -154,6 +155,25 @@ public static class Mappers
         ProjectName = string.IsNullOrWhiteSpace(r.ProjectName) ? "Unassigned project" : r.ProjectName,
         ProjectCode = r.ProjectCode,
         ProjectColor = r.ProjectColor,
+    };
+
+    public static PresentationDto ToDto(this PresentationRow r) => new()
+    {
+        Id = r.Id,
+        ProjectId = r.ProjectId,
+        PresenterId = r.PresenterId,
+        WeekStart = IsoDate(r.WeekStart),
+        Title = r.Title,
+        Description = r.Description,
+        Url = r.VideoUrl,
+        VideoId = r.VideoId,
+        SortOrder = r.SortOrder,
+        CreatedAt = Iso(r.CreatedAt),
+        UpdatedAt = Iso(r.UpdatedAt),
+        ProjectName = r.ProjectName,
+        ProjectCode = r.ProjectCode,
+        ProjectColor = r.ProjectColor,
+        PresenterName = r.PresenterName,
     };
 
     public static SupportDto ToDto(this SupportRow r) => new()
