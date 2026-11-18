@@ -42,6 +42,8 @@ public static class TaskEndpoints
         // lookup per task.
         api.MapGet("/tasks/daily", async (
             [FromQuery(Name = "date")] string? date,
+            [FromQuery(Name = "from")] string? from,
+            [FromQuery(Name = "to")] string? to,
             [FromQuery(Name = "member_id")] int? memberId,
             [FromQuery(Name = "project_id")] int? projectId,
             [FromQuery(Name = "status")] string? status,
@@ -65,6 +67,22 @@ public static class TaskEndpoints
             {
                 where.Add($"t.WorkDate = CAST({SqlParams.Name(values.Count)} AS DATE)");
                 values.Add(date);
+            }
+
+            // A range, for the week matrix: one fetch instead of seven. Ignored
+            // when an exact date is given, which is the narrower ask.
+            if (string.IsNullOrWhiteSpace(date))
+            {
+                if (!string.IsNullOrWhiteSpace(from))
+                {
+                    where.Add($"t.WorkDate >= CAST({SqlParams.Name(values.Count)} AS DATE)");
+                    values.Add(from);
+                }
+                if (!string.IsNullOrWhiteSpace(to))
+                {
+                    where.Add($"t.WorkDate <= CAST({SqlParams.Name(values.Count)} AS DATE)");
+                    values.Add(to);
+                }
             }
 
             // Still open and the day has passed — what a stand-up should start with.

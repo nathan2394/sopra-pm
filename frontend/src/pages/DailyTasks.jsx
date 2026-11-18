@@ -8,7 +8,7 @@ import { daysBetween } from "@/lib/insights";
 import DailyReportDialog from "@/components/DailyReportDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Warning, Moon, X } from "@phosphor-icons/react";
+import { Warning, Moon, X, CaretLeft, CaretRight } from "@phosphor-icons/react";
 
 const GROUP_BY = [
   { value: "project", label: "Project" },
@@ -17,6 +17,7 @@ const GROUP_BY = [
 ];
 
 const GROUP_BY_KEY = "daily-tasks-group-by";
+const MEMBERS_OPEN_KEY = "daily-tasks-members-open";
 
 // "day": what was registered or touched on one date (stand-up / today).
 // "until": everything created up to a date — the running list of what is
@@ -24,7 +25,38 @@ const GROUP_BY_KEY = "daily-tasks-group-by";
 const MODES = [
   { value: "day", label: "Day" },
   { value: "until", label: "Open until" },
+  { value: "week", label: "Week grid" },
 ];
+
+// Local formatting throughout: these are calendar days, and toISOString()
+// would shift them a day west of the date line.
+const toIso = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+
+/** The Monday on or before a date. */
+const mondayOf = (iso) => {
+  const d = iso ? new Date(`${iso}T00:00:00`) : new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return toIso(d);
+};
+
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + n);
+  return toIso(d);
+};
+
+const weekDays = (start) => Array.from({ length: 7 }, (_, i) => addDays(start, i));
+
+const dayLabel = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return {
+    dow: d.toLocaleDateString("en-GB", { weekday: "short" }),
+    day: d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }),
+  };
+};
 
 // The day a task is FOR. Since migration 008 that is an explicit column;
 // created_at remains only as a fallback for anything written before it.
@@ -38,6 +70,41 @@ const readGroupBy = () => {
     return "project";
   }
 };
+
+// Whether the team strip starts open. Expanded is the default — it is also a
+// filter, so it should not be hidden until someone decides they want the room.
+const readMembersOpen = () => {
+  try {
+    return localStorage.getItem(MEMBERS_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+};
+
+function MemberChip({ m, active, dimmed, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`bg-white border rounded-sm px-3 py-2 flex items-center gap-2 text-left transition-colors ${
+        active
+          ? "border-[#0033CC] ring-1 ring-[#0033CC] bg-[#0033CC]/5"
+          : "border-slate-200 hover:border-slate-400"
+      } ${dimmed ? "opacity-50" : ""}`}
+      data-testid={`daily-member-${m.id}`}
+      aria-pressed={active}
+    >
+      <Avatar name={m.name} color={m.color} size="w-6 h-6" />
+      <div className="leading-tight">
+        <div className="text-xs font-semibold text-slate-900">{m.name}</div>
+        <div className="text-[10px] font-mono text-slate-500">
+          {plural(m.total || 0, "task")} · {m.counts?.Incomplete || 0} open
+          {m.blocked > 0 ? ` · ${m.blocked} blocked` : ""}
+        </div>
+      </div>
+    </button>
+  );
+}
 
 function Avatar({ name, color, size = "w-5 h-5", title }) {
   return (
@@ -144,11 +211,14 @@ export default function DailyTasks() {
   const [mode, setMode] = useState("day");
   const [date, setDate] = useState(isoToday());
   const [until, setUntil] = useState(isoToday());
+  const [weekStart, setWeekStart] = useState(() => mondayOf());
+  const [search, setSearch] = useState("");
   const [memberId, setMemberId] = useState(null);
   const [projectId, setProjectId] = useState("all");
   const [status, setStatus] = useState(null);
   const [groupBy, setGroupBy] = useState(readGroupBy);
   const [reportOpen, setReportOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(readMembersOpen);
 
   useEffect(() => {
     Promise.all([fetchTeam(), fetchProjects()]).then(([t, p]) => {
@@ -165,6 +235,14 @@ export default function DailyTasks() {
     }
   }, [groupBy]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(MEMBERS_OPEN_KEY, membersOpen ? "1" : "0");
+    } catch {
+      /* per-viewer convenience only */
+    }
+  }, [membersOpen]);
+
   // Date and project narrow what is fetched. Member and status are filtered
   // here instead, so their chips keep showing every option with its count.
   useEffect(() => {
@@ -172,6 +250,7 @@ export default function DailyTasks() {
     setLoading(true);
     fetchDailyTasks({
       ...(mode === "day" && date ? { date } : {}),
+      ...(mode === "week" ? { from: weekStart, to: addDays(weekStart, 6) } : {}),
       ...(projectId !== "all" ? { project_id: projectId } : {}),
     })
       .then((rows) => !cancelled && setTasks(rows.map((t) => ({ ...t, status: taskStatus(t.status) }))))
@@ -180,7 +259,7 @@ export default function DailyTasks() {
     return () => {
       cancelled = true;
     };
-  }, [mode, date, projectId]);
+  }, [mode, date, weekStart, projectId]);
 
   const scoped = useMemo(
     () => (mode === "until" ? tasks.filter((t) => workedOn(t) <= until) : tasks),
@@ -195,6 +274,26 @@ export default function DailyTasks() {
   }, [scoped, team, mode, projectId, date]);
   const updatedMembers = members.filter((m) => m.updated);
   const missingMembers = members.filter((m) => !m.updated);
+
+  // What the collapsed strip says instead of showing every chip.
+  const memberTotals = updatedMembers.reduce(
+    (acc, m) => ({
+      open: acc.open + (m.counts.Incomplete || 0),
+      blocked: acc.blocked + (m.blocked || 0),
+    }),
+    { open: 0, blocked: 0 },
+  );
+
+  // Kept visible while collapsed so the filter in force is never invisible.
+  // The last fallback covers a member who is filtered out of scope entirely.
+  const activeMember =
+    memberId == null
+      ? null
+      : members.find((m) => m.id === memberId) ||
+        (() => {
+          const t = team.find((x) => x.id === memberId);
+          return t ? { ...t, total: 0, counts: {}, blocked: 0 } : null;
+        })();
 
   const memberTasks = useMemo(
     () => (memberId == null ? scoped : scoped.filter((t) => t.assignee_id === memberId)),
@@ -299,28 +398,79 @@ export default function DailyTasks() {
             </button>
           ))}
         </div>
-        <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-          {mode === "day" ? "Date" : "Created up to"}
-        </div>
-        <Input
-          type="date"
-          value={mode === "day" ? date : until}
-          onChange={(e) =>
-            mode === "day" ? setDate(e.target.value) : setUntil(e.target.value || isoToday())
-          }
-          className={`rounded-sm h-9 w-40 font-mono text-xs ${
-            mode === "until" || date ? "border-[#0033CC] bg-[#0033CC]/5" : ""
-          }`}
-          data-testid="daily-date"
-        />
-        <Button
-          variant="outline"
-          className="rounded-sm h-9 text-xs"
-          onClick={() => (mode === "day" ? setDate(isoToday()) : setUntil(isoToday()))}
-          data-testid="daily-today"
-        >
-          Today
-        </Button>
+        {mode === "week" ? (
+          <>
+            <div className="flex items-center rounded-sm border border-slate-200 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setWeekStart(addDays(weekStart, -7))}
+                className="px-2.5 h-9 text-slate-500 hover:bg-slate-50"
+                data-testid="daily-week-prev"
+                title="Previous week"
+              >
+                <CaretLeft size={14} weight="bold" />
+              </button>
+              <span
+                className="px-3 h-9 flex items-center text-xs font-mono text-slate-700 whitespace-nowrap"
+                data-testid="daily-week-range"
+              >
+                {dayLabel(weekStart).day} – {dayLabel(addDays(weekStart, 6)).day}{" "}
+                {new Date(`${weekStart}T00:00:00`).getFullYear()}
+              </span>
+              <button
+                type="button"
+                onClick={() => setWeekStart(addDays(weekStart, 7))}
+                className="px-2.5 h-9 text-slate-500 hover:bg-slate-50"
+                data-testid="daily-week-next"
+                title="Next week"
+              >
+                <CaretRight size={14} weight="bold" />
+              </button>
+            </div>
+            <Button
+              variant="outline"
+              className="rounded-sm h-9 text-xs"
+              onClick={() => setWeekStart(mondayOf())}
+              data-testid="daily-week-today"
+            >
+              Jump to today
+            </Button>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name…"
+              className={`rounded-sm h-9 w-44 text-xs ${
+                search ? "border-[#0033CC] bg-[#0033CC]/5" : ""
+              }`}
+              data-testid="daily-week-search"
+            />
+          </>
+        ) : (
+          <>
+            <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
+              {mode === "day" ? "Date" : "Created up to"}
+            </div>
+            <Input
+              type="date"
+              value={mode === "day" ? date : until}
+              onChange={(e) =>
+                mode === "day" ? setDate(e.target.value) : setUntil(e.target.value || isoToday())
+              }
+              className={`rounded-sm h-9 w-40 font-mono text-xs ${
+                mode === "until" || date ? "border-[#0033CC] bg-[#0033CC]/5" : ""
+              }`}
+              data-testid="daily-date"
+            />
+            <Button
+              variant="outline"
+              className="rounded-sm h-9 text-xs"
+              onClick={() => (mode === "day" ? setDate(isoToday()) : setUntil(isoToday()))}
+              data-testid="daily-today"
+            >
+              Today
+            </Button>
+          </>
+        )}
 
         <div className="h-6 w-px bg-slate-200" />
 
@@ -382,36 +532,59 @@ export default function DailyTasks() {
       {/* Member chips — click to filter, click again to clear */}
       {members.length > 0 && (
         <div className="space-y-2" data-testid="daily-members">
-          <div className="flex flex-wrap gap-2">
-            {updatedMembers.map((m) => {
-              const active = memberId === m.id;
-              return (
-                <button
-                  type="button"
-                  key={m.id}
-                  onClick={() => setMemberId(active ? null : m.id)}
-                  className={`bg-white border rounded-sm px-3 py-2 flex items-center gap-2 text-left transition-colors ${
-                    active
-                      ? "border-[#0033CC] ring-1 ring-[#0033CC] bg-[#0033CC]/5"
-                      : "border-slate-200 hover:border-slate-400"
-                  } ${memberId != null && !active ? "opacity-50" : ""}`}
-                  data-testid={`daily-member-${m.id}`}
-                  aria-pressed={active}
-                >
-                  <Avatar name={m.name} color={m.color} size="w-6 h-6" />
-                  <div className="leading-tight">
-                    <div className="text-xs font-semibold text-slate-900">{m.name}</div>
-                    <div className="text-[10px] font-mono text-slate-500">
-                      {plural(m.total, "task")} · {m.counts.Incomplete || 0} open
-                      {m.blocked > 0 ? ` · ${m.blocked} blocked` : ""}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          {/* Nothing to fold away on a day nobody has logged yet: the strip is
+              then only the red "no update" line, which stays put. */}
+          {updatedMembers.length > 0 && (
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setMembersOpen((v) => !v)}
+                className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors"
+                aria-expanded={membersOpen}
+                data-testid="daily-members-toggle"
+              >
+                <CaretRight
+                  size={11}
+                  weight="bold"
+                  className={`transition-transform ${membersOpen ? "rotate-90" : ""}`}
+                />
+                Team · {plural(updatedMembers.length, "member")} · {memberTotals.open} open
+                {memberTotals.blocked > 0 ? ` · ${memberTotals.blocked} blocked` : ""}
+              </button>
 
-          {missingMembers.length > 0 && (
+              {/* Collapsed, the counts above stand in for the chips — but the
+                  missing-update warning and an active filter are signals that
+                  must not disappear with them. */}
+              {!membersOpen && missingMembers.length > 0 && (
+                <span className="text-[10px] font-mono uppercase tracking-widest text-red-600 font-bold">
+                  {missingMembers.length} no update
+                </span>
+              )}
+              {!membersOpen && activeMember && (
+                <MemberChip
+                  m={activeMember}
+                  active
+                  onClick={() => setMemberId(null)}
+                />
+              )}
+            </div>
+          )}
+
+          {membersOpen && updatedMembers.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {updatedMembers.map((m) => (
+                <MemberChip
+                  key={m.id}
+                  m={m}
+                  active={memberId === m.id}
+                  dimmed={memberId != null && memberId !== m.id}
+                  onClick={() => setMemberId(memberId === m.id ? null : m.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {missingMembers.length > 0 && (membersOpen || updatedMembers.length === 0) && (
             <div
               className="flex items-center gap-2 flex-wrap text-xs"
               data-testid="daily-not-updated"
@@ -479,7 +652,7 @@ export default function DailyTasks() {
           </button>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className={`ml-auto items-center gap-2 ${mode === "week" ? "hidden" : "flex"}`}>
           <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
             View by
           </span>
@@ -508,6 +681,15 @@ export default function DailyTasks() {
         <div className="bg-white border border-slate-200 rounded-sm p-8 text-center text-sm text-slate-400">
           Loading…
         </div>
+      ) : mode === "week" ? (
+        <WeekGrid
+          tasks={visible}
+          team={team}
+          weekStart={weekStart}
+          search={search}
+          memberId={memberId}
+          onMember={setMemberId}
+        />
       ) : visible.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-sm p-8 text-center text-sm text-slate-400">
           No tasks{" "}
@@ -626,6 +808,215 @@ export default function DailyTasks() {
         date={date}
         members={members}
       />
+    </div>
+  );
+}
+
+/**
+ * The week at a glance: one row per person, one column per day, every task
+ * they logged in the cell, and the week's task count on the right.
+ *
+ * It answers the question the day view cannot — who went quiet, and on which
+ * days — so empty cells are tinted rather than left blank. The task count is
+ * the total, not hours: this system tracks tasks, and estimated/actual hours
+ * are optional and mostly unfilled, so a column of zeroes would say nothing.
+ */
+function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
+  const days = weekDays(weekStart);
+  const today = isoToday();
+
+  // member -> day -> tasks
+  const grid = useMemo(() => {
+    const map = new Map();
+    tasks.forEach((t) => {
+      const key = t.assignee_id ?? "none";
+      if (!map.has(key)) map.set(key, new Map());
+      const day = workedOn(t);
+      const byDay = map.get(key);
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day).push(t);
+    });
+    return map;
+  }, [tasks]);
+
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return team
+      .filter((m) => m.is_active !== false)
+      .filter((m) => (memberId == null ? true : m.id === memberId))
+      .filter((m) => (needle ? (m.name || "").toLowerCase().includes(needle) : true))
+      .map((m) => {
+        const byDay = grid.get(m.id) || new Map();
+        // Count only the seven days on screen. An API build without the
+        // from/to filter returns everything, and the totals must still match
+        // the columns rather than silently counting other weeks.
+        const all = days.flatMap((d) => byDay.get(d) || []);
+        return {
+          ...m,
+          byDay,
+          total: all.length,
+          done: all.filter((t) => taskStatus(t.status) === "Complete").length,
+        };
+      })
+      .sort((a, b) => b.total - a.total || (a.name || "").localeCompare(b.name || ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team, grid, search, memberId, weekStart]);
+
+  const perDay = days.map((d) =>
+    rows.reduce((n, r) => n + (r.byDay.get(d)?.length || 0), 0)
+  );
+  const weekTotal = rows.reduce((n, r) => n + r.total, 0);
+
+  if (rows.length === 0) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-sm p-8 text-center text-sm text-slate-400">
+        No members match this filter.
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="bg-white border border-slate-200 rounded-sm overflow-x-auto"
+      data-testid="daily-week-grid"
+    >
+      <table className="w-full border-collapse text-xs">
+        <thead>
+          <tr className="bg-slate-50">
+            <th className="sticky left-0 z-10 bg-slate-50 text-left px-3 py-2.5 border-b border-r border-slate-200 font-mono uppercase tracking-widest text-[10px] text-slate-500 min-w-[11rem]">
+              Name
+            </th>
+            {days.map((d) => {
+              const { dow, day } = dayLabel(d);
+              const isToday = d === today;
+              return (
+                <th
+                  key={d}
+                  className={`px-2 py-2.5 border-b border-r border-slate-200 text-left min-w-[8.5rem] ${
+                    isToday ? "bg-[#0033CC]/10" : ""
+                  }`}
+                >
+                  <div
+                    className={`font-mono uppercase tracking-widest text-[10px] ${
+                      isToday ? "text-[#0033CC] font-bold" : "text-slate-500"
+                    }`}
+                  >
+                    {dow}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-700">{day}</div>
+                </th>
+              );
+            })}
+            <th className="px-3 py-2.5 border-b border-slate-200 font-mono uppercase tracking-widest text-[10px] text-slate-500 text-right min-w-[6.5rem]">
+              Total tasks
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} data-testid={`week-row-${r.id}`} className="align-top">
+              <td className="sticky left-0 z-10 bg-white px-3 py-2 border-b border-r border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => onMember(memberId === r.id ? null : r.id)}
+                  className="flex items-center gap-2 text-left w-full"
+                  title="Filter to this person"
+                >
+                  <Avatar name={r.name} color={r.avatar_color} size="w-6 h-6" />
+                  <span className="leading-tight min-w-0">
+                    <span className="block text-xs font-semibold text-slate-900 truncate">
+                      {r.name}
+                    </span>
+                    <span className="block text-[10px] font-mono text-slate-500 truncate">
+                      {r.role}
+                    </span>
+                  </span>
+                </button>
+              </td>
+
+              {days.map((d) => {
+                const cell = r.byDay.get(d) || [];
+                return (
+                  <td
+                    key={d}
+                    className={`px-2 py-2 border-b border-r border-slate-200 ${
+                      cell.length === 0 ? "bg-rose-50/70" : ""
+                    }`}
+                    data-testid={`week-cell-${r.id}-${d}`}
+                  >
+                    {cell.length === 0 ? (
+                      <span className="text-rose-300 font-mono text-[11px]">—</span>
+                    ) : (
+                      <div className="space-y-1">
+                        {cell.slice(0, 4).map((t) => {
+                          const done = taskStatus(t.status) === "Complete";
+                          return (
+                            <div key={t.id} className="flex items-start gap-1.5" title={t.title}>
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full mt-1 shrink-0 ${
+                                  done ? "bg-emerald-500" : "bg-blue-500"
+                                }`}
+                              />
+                              <span
+                                className="text-[11px] text-slate-700 leading-snug"
+                                style={{
+                                  display: "-webkit-box",
+                                  WebkitBoxOrient: "vertical",
+                                  WebkitLineClamp: 2,
+                                  overflow: "hidden",
+                                }}
+                              >
+                                {t.title}
+                              </span>
+                              {t.blocker && (
+                                <Warning size={11} className="text-amber-600 shrink-0 mt-0.5" />
+                              )}
+                            </div>
+                          );
+                        })}
+                        {cell.length > 4 && (
+                          <div className="text-[10px] font-mono text-slate-400">
+                            +{cell.length - 4} more
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                );
+              })}
+
+              <td className="px-3 py-2 border-b border-slate-200 text-right">
+                <div className="text-sm font-bold text-slate-900 tabular-nums">{r.total}</div>
+                <div className="text-[10px] font-mono text-slate-500">{r.done} done</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+
+        <tfoot>
+          <tr className="bg-slate-50 font-semibold">
+            <td className="sticky left-0 z-10 bg-slate-50 px-3 py-2 border-r border-slate-200 font-mono uppercase tracking-widest text-[10px] text-slate-500">
+              Per day
+            </td>
+            {perDay.map((n, i) => (
+              <td
+                key={days[i]}
+                className="px-2 py-2 border-r border-slate-200 text-slate-700 tabular-nums"
+                data-testid={`week-total-${days[i]}`}
+              >
+                {n}
+              </td>
+            ))}
+            <td
+              className="px-3 py-2 text-right text-sm font-bold text-slate-900 tabular-nums"
+              data-testid="week-total-all"
+            >
+              {weekTotal}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   );
 }
