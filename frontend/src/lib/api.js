@@ -207,6 +207,12 @@ export const fetchPresentationQa = (presentationId) =>
 export const savePresentationQa = (presentationId, items) =>
   client.put(`/presentations/${presentationId}/qa`, { items }).then((r) => r.data);
 
+export const fetchPresentationQaCounts = (week) =>
+  client.get("/presentations/qa-counts", { params: { week } }).then((r) => r.data);
+// Answering from the dashboard; an empty answer puts the question back to open.
+export const answerPresentationQa = (presentationId, qaId, answer) =>
+  client.patch(`/presentations/${presentationId}/qa/${qaId}`, { answer }).then((r) => r.data);
+
 export const fetchProjects = () =>
   client.get("/projects").then((r) => r.data);
 export const createProject = (data) =>

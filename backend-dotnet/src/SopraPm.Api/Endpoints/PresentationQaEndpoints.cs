@@ -73,6 +73,35 @@ public static class PresentationQaEndpoints
             return await LoadAsync(db, id);
         });
 
+        // The dashboard's project chips mark which projects carry Q&A at all,
+        // so the whole week comes back in one call rather than one per video.
+        api.MapGet("/presentations/qa-counts", async (
+            [FromQuery(Name = "week")] string? week, Db db) =>
+            await LoadCountsAsync(db, week));
+
+        // Answering from the weekly dashboard, where a reader actually meets
+        // the open question — the Weekly Presenter form is the other way in.
+        api.MapPatch("/presentations/{id:int}/qa/{qaId:int}", async (
+            int id, int qaId, PresentationQaAnswer data, Db db) =>
+        {
+            await EnsurePresentationAsync(db, id);
+
+            // Clearing an answer is legitimate — it puts the question back to
+            // open — so an empty string means blank it, not "leave alone".
+            var answer = string.IsNullOrWhiteSpace(data.Answer) ? null : data.Answer.Trim();
+
+            var affected = await db.ExecuteAsync(
+                """
+                UPDATE dbo.PresentationQa
+                   SET Answer=@p0, UpdatedAt=SYSUTCDATETIME()
+                 WHERE Id=@p1 AND PresentationId=@p2
+                """,
+                SqlParams.Positional(answer, qaId, id));
+            if (affected == 0) throw ApiException.NotFound("That question is not on this recording");
+
+            return await LoadAsync(db, id);
+        });
+
         return api;
     }
 
@@ -96,7 +125,58 @@ public static class PresentationQaEndpoints
             return await LoadAsync(db, id);
         });
 
+        pub.MapGet("/presentations/qa-counts", async (
+            [FromQuery(Name = "week")] string? week,
+            [FromQuery(Name = "k")] string? key,
+            IConfiguration cfg,
+            Db db) =>
+        {
+            var required = cfg["PUBLIC_REPORT_TOKEN"];
+            if (!string.IsNullOrWhiteSpace(required) && key != required)
+                throw new ApiException(401, "This report link is not valid");
+
+            return await LoadCountsAsync(db, week);
+        });
+
         return pub;
+    }
+
+    /// <summary>
+    /// Per recording: how many questions it carries and how many are still
+    /// unanswered. A recording with no Q&amp;A has no row at all, which is what
+    /// the chips use to decide whether to show their marker.
+    /// </summary>
+    private static async Task<List<PresentationQaCountDto>> LoadCountsAsync(Db db, string? week)
+    {
+        var monday = MondayOf(week);
+        var sql = """
+            SELECT q.PresentationId,
+                   COUNT(*) AS Total,
+                   SUM(CASE WHEN q.Answer IS NULL OR LEN(LTRIM(RTRIM(q.Answer))) = 0
+                            THEN 1 ELSE 0 END) AS Unanswered
+              FROM dbo.PresentationQa q
+              JOIN dbo.WeeklyPresentations w ON w.Id = q.PresentationId
+            """;
+        var values = new List<object?>();
+        if (monday is not null)
+        {
+            sql += $" WHERE w.WeekStart={SqlParams.Name(values.Count)}";
+            values.Add(monday);
+        }
+        sql += " GROUP BY q.PresentationId";
+
+        return await db.FetchAllAsync<PresentationQaCountDto>(sql, SqlParams.Positional(values));
+    }
+
+    /// <summary>Weeks are stored as their Monday, so any day in the week matches.</summary>
+    private static DateTime? MondayOf(string? date)
+    {
+        if (string.IsNullOrWhiteSpace(date)) return null;
+        if (!DateTime.TryParse(date, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var parsed))
+            throw ApiException.BadRequest($"'{date}' is not a date (expected yyyy-MM-dd)");
+        var offset = ((int)parsed.DayOfWeek + 6) % 7;
+        return parsed.Date.AddDays(-offset);
     }
 
     private const string SelectSql = """

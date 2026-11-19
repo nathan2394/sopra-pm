@@ -574,6 +574,21 @@ public sealed class PresentationQaItem
 /// The whole Q&A list for a recording. The save replaces what is stored, so
 /// an omitted row is a deleted row and the order here is the order shown.
 /// </summary>
+/// <summary>Q&A totals for one recording, for the dashboard's project chips.</summary>
+public sealed class PresentationQaCountDto
+{
+    public int PresentationId { get; set; }
+    public int Total { get; set; }
+    /// <summary>Questions with no answer filed yet.</summary>
+    public int Unanswered { get; set; }
+}
+
+/// <summary>Answering one question from the dashboard. Empty reopens it.</summary>
+public sealed class PresentationQaAnswer
+{
+    public string? Answer { get; set; }
+}
+
 public sealed class PresentationQaReplace
 {
     public List<PresentationQaItem>? Items { get; set; }

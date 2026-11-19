@@ -66,8 +66,8 @@ export default function WeeklyRecordings({
   from,
   to,
   comments,
-  // Reads the Q&A the presenter filed with a recording. Read-only here: it is
-  // written on the Weekly Presenter page, when the video goes up.
+  // { list, counts, answer? } — the Q&A filed with a recording. The public
+  // report passes no answer function, so there it renders read-only.
   qa,
   // null = the "All Project" chip; otherwise a project id. Controlled by the
   // report so its "Back to overview" button can clear the filter from outside.
@@ -83,6 +83,9 @@ export default function WeeklyRecordings({
   // Q&A for whatever is playing. null while it loads, so the tab can tell
   // "still loading" from "the presenter filed none".
   const [qaRows, setQaRows] = useState(null);
+  // presentation_id -> { total, unanswered }, for the whole week. Drives the
+  // red chip badges and the rail's Q&A markers.
+  const [qaCounts, setQaCounts] = useState({});
 
   const byProject = useMemo(() => {
     const map = new Map();
@@ -133,20 +136,34 @@ export default function WeeklyRecordings({
       .catch(() => setCounts({}));
   }, [comments, from]);
 
+  const loadQaCounts = useCallback(() => {
+    if (!qa?.counts) return;
+    qa.counts(from)
+      .then((rows) => {
+        const map = {};
+        (rows || []).forEach((r) => {
+          map[r.presentation_id] = { total: r.total || 0, unanswered: r.unanswered || 0 };
+        });
+        setQaCounts(map);
+      })
+      .catch(() => setQaCounts({}));
+  }, [qa, from]);
+
   useEffect(() => {
     loadCounts();
-  }, [loadCounts]);
+    loadQaCounts();
+  }, [loadCounts, loadQaCounts]);
 
   // Reloaded whenever the player moves to another recording; a failed read
   // shows as "none filed" rather than spinning forever.
   useEffect(() => {
-    if (!current || !qa) {
+    if (!current || !qa?.list) {
       setQaRows(current ? [] : null);
       return undefined;
     }
     let alive = true;
     setQaRows(null);
-    qa(current.id)
+    qa.list(current.id)
       .then((rows) => alive && setQaRows(rows || []))
       .catch(() => alive && setQaRows([]));
     return () => {
@@ -160,9 +177,12 @@ export default function WeeklyRecordings({
     setTouched(false);
   }, [presentations]);
 
-  const unansweredFor = (video) => counts[video.id]?.unanswered || 0;
-  const projectUnanswered = (videos) => videos.reduce((n, v) => n + unansweredFor(v), 0);
-  const totalUnanswered = projectUnanswered(presentations || []);
+  // The red chip badge marks where Q&A is, not how much of it there is: it
+  // counts the recordings in that project carrying any, so the number tells
+  // you how many videos to open.
+  const hasQa = (video) => (qaCounts[video.id]?.total || 0) > 0;
+  const projectQaCount = (videos) => videos.filter(hasQa).length;
+  const totalQaCount = projectQaCount(presentations || []);
 
   if (!presentations || presentations.length === 0) {
     return (
@@ -185,7 +205,7 @@ export default function WeeklyRecordings({
         <Chip
           label="All Project"
           count={presentations.length}
-          badge={totalUnanswered}
+          badge={totalQaCount}
           active={projectFilter === null}
           onClick={() => setProjectFilter(null)}
           testId="recording-chip-all"
@@ -195,7 +215,7 @@ export default function WeeklyRecordings({
             key={p.id}
             label={p.code}
             count={p.videos.length}
-            badge={projectUnanswered(p.videos)}
+            badge={projectQaCount(p.videos)}
             active={projectFilter === p.id}
             onClick={() => setProjectFilter(p.id)}
             testId={`recording-chip-${p.id}`}
@@ -268,6 +288,7 @@ export default function WeeklyRecordings({
                   video={v}
                   playing={current?.id === v.id}
                   notes={counts[v.id]}
+                  qaCount={qaCounts[v.id]?.total || 0}
                   onPick={() => {
                     setCurrentId(v.id);
                     setTouched(true);
@@ -296,14 +317,19 @@ export default function WeeklyRecordings({
                 </div>
               )}
               {(qaRows || []).map((row) => (
-                <div key={row.id} data-testid={`qa-${row.id}`}>
-                  <div className="text-sm font-semibold text-slate-900">{row.question}</div>
-                  {row.answer ? (
-                    <p className="text-sm text-slate-600 whitespace-pre-line mt-1">{row.answer}</p>
-                  ) : (
-                    <p className="text-xs text-amber-700 mt-1">Still open — no answer filed.</p>
-                  )}
-                </div>
+                <QaItem
+                  key={row.id}
+                  row={row}
+                  onAnswer={
+                    qa?.answer
+                      ? async (text) => {
+                          const rows = await qa.answer(current.id, row.id, text);
+                          setQaRows(rows || []);
+                          loadQaCounts();
+                        }
+                      : null
+                  }
+                />
               ))}
             </div>
           )}
@@ -333,7 +359,7 @@ function Chip({ label, count, badge, active, onClick, testId }) {
       {badge > 0 && (
         <span
           className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold inline-flex items-center justify-center"
-          title={`${badge} note${badge === 1 ? "" : "s"} waiting on a reply`}
+          title={`${badge} recording${badge === 1 ? "" : "s"} with Q&A`}
         >
           {badge}
         </span>
@@ -434,7 +460,107 @@ function RecordingMeta({ video, from, to }) {
   );
 }
 
-function RailRow({ video, playing, notes, onPick }) {
+/**
+ * One question from the Q&A the presenter filed, and — for a signed-in reader
+ * — the way to answer it without leaving the dashboard. The public report
+ * passes no onAnswer, so there it is read-only.
+ *
+ * Answering replaces the stored answer rather than appending, and clearing the
+ * box puts the question back to open, which is what the endpoint does with an
+ * empty string.
+ */
+function QaItem({ row, onAnswer }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(row.answer || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const submit = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onAnswer(text.trim());
+      setOpen(false);
+    } catch {
+      setError("Could not save that answer");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div data-testid={`qa-${row.id}`}>
+      <div className="text-sm font-semibold text-slate-900">{row.question}</div>
+
+      {!open && (
+        <>
+          {row.answer ? (
+            <p className="text-sm text-slate-600 whitespace-pre-line mt-1">{row.answer}</p>
+          ) : (
+            <p className="text-xs text-amber-700 mt-1">Still open — no answer filed.</p>
+          )}
+          {onAnswer && (
+            <button
+              type="button"
+              onClick={() => {
+                setText(row.answer || "");
+                setOpen(true);
+              }}
+              className="mt-1 text-xs font-semibold text-[#0033CC] hover:underline"
+              data-testid={`qa-answer-${row.id}`}
+            >
+              {row.answer ? "Edit answer" : "Answer"}
+            </button>
+          )}
+        </>
+      )}
+
+      {open && (
+        <div className="mt-2 rounded-lg border border-slate-200 p-2">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="Answer this question…"
+            className="w-full text-sm text-slate-800 placeholder:text-slate-400 resize-y outline-none"
+            data-testid={`qa-answer-body-${row.id}`}
+          />
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <span className="text-[11px] text-slate-400">
+              {text.trim() ? "Replaces the filed answer" : "Leaving it empty reopens the question"}
+            </span>
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setError(null);
+                }}
+                className="px-3 py-1 text-xs text-slate-500 hover:text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={submit}
+                disabled={saving}
+                className="px-3 py-1 rounded-lg bg-[#0033CC] text-white text-xs font-semibold disabled:opacity-40 hover:bg-[#0028A3]"
+                data-testid={`qa-answer-save-${row.id}`}
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </span>
+          </div>
+          {error && <div className="text-xs text-red-600 mt-1">{error}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RailRow({ video, playing, notes, qaCount, onPick }) {
   return (
     <button
       type="button"
@@ -472,11 +598,18 @@ function RailRow({ video, playing, notes, onPick }) {
         <div className="text-xs text-slate-500 mt-0.5 truncate">
           {[video.presenter_name, video.project_code].filter(Boolean).join(" · ") || "—"}
         </div>
-        {notes?.total > 0 && (
-          <div className="text-xs text-slate-400 mt-1">
-            {notes.total} comment{notes.total === 1 ? "" : "s"}
-          </div>
-        )}
+        <div className="flex items-center gap-2 mt-1">
+          {notes?.total > 0 && (
+            <span className="text-xs text-slate-400">
+              {notes.total} comment{notes.total === 1 ? "" : "s"}
+            </span>
+          )}
+          {qaCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-bold">
+              Q&amp;A {qaCount}
+            </span>
+          )}
+        </div>
       </div>
       {notes?.unanswered > 0 && (
         <span

@@ -57,15 +57,18 @@ export default function PublicWeeklyReport() {
     };
   }, [key]);
 
-  const qa = useMemo(
-    () => (presentationId) => {
-      const qs = new URLSearchParams(key ? { k: key } : {}).toString();
-      return fetch(`${API}/public/presentations/${presentationId}/qa?${qs}`).then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error("unavailable")),
-      );
-    },
-    [key],
-  );
+  // No answer function: the public report shows the Q&A but cannot change it.
+  const qa = useMemo(() => {
+    const withKey = (extra = {}) =>
+      new URLSearchParams({ ...extra, ...(key ? { k: key } : {}) }).toString();
+    const read = (url) =>
+      fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable"))));
+    return {
+      list: (presentationId) =>
+        read(`${API}/public/presentations/${presentationId}/qa?${withKey()}`),
+      counts: (week) => read(`${API}/public/presentations/qa-counts?${withKey({ week })}`),
+    };
+  }, [key]);
 
   useEffect(() => {
     let cancelled = false;
