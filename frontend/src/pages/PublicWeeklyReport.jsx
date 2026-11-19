@@ -57,6 +57,16 @@ export default function PublicWeeklyReport() {
     };
   }, [key]);
 
+  const qa = useMemo(
+    () => (presentationId) => {
+      const qs = new URLSearchParams(key ? { k: key } : {}).toString();
+      return fetch(`${API}/public/presentations/${presentationId}/qa?${qs}`).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error("unavailable")),
+      );
+    },
+    [key],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setData(null);
@@ -91,6 +101,7 @@ export default function PublicWeeklyReport() {
           onPrev={() => goWeek(-1)}
           onNext={() => goWeek(1)}
           comments={comments}
+          qa={qa}
         />
       </div>
     </div>

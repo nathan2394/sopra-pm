@@ -66,6 +66,9 @@ export default function WeeklyRecordings({
   from,
   to,
   comments,
+  // Reads the Q&A the presenter filed with a recording. Read-only here: it is
+  // written on the Weekly Presenter page, when the video goes up.
+  qa,
   // null = the "All Project" chip; otherwise a project id. Controlled by the
   // report so its "Back to overview" button can clear the filter from outside.
   projectFilter,
@@ -77,6 +80,9 @@ export default function WeeklyRecordings({
   const [touched, setTouched] = useState(false);
   const [tab, setTab] = useState("videos");
   const [counts, setCounts] = useState({});
+  // Q&A for whatever is playing. null while it loads, so the tab can tell
+  // "still loading" from "the presenter filed none".
+  const [qaRows, setQaRows] = useState(null);
 
   const byProject = useMemo(() => {
     const map = new Map();
@@ -130,6 +136,23 @@ export default function WeeklyRecordings({
   useEffect(() => {
     loadCounts();
   }, [loadCounts]);
+
+  // Reloaded whenever the player moves to another recording; a failed read
+  // shows as "none filed" rather than spinning forever.
+  useEffect(() => {
+    if (!current || !qa) {
+      setQaRows(current ? [] : null);
+      return undefined;
+    }
+    let alive = true;
+    setQaRows(null);
+    qa(current.id)
+      .then((rows) => alive && setQaRows(rows || []))
+      .catch(() => alive && setQaRows([]));
+    return () => {
+      alive = false;
+    };
+  }, [current, qa]);
 
   // A new week starts on its first recording, unmuted only once clicked.
   useEffect(() => {
@@ -214,8 +237,8 @@ export default function WeeklyRecordings({
             {[
               ["tasks", "Tasks", 0],
               ["videos", "Videos", 0],
-              ["qa", "Q&A", 0],
-            ].map(([key, label]) => (
+              ["qa", "Q&A", (qaRows || []).length],
+            ].map(([key, label, badge]) => (
               <button
                 key={key}
                 type="button"
@@ -228,6 +251,11 @@ export default function WeeklyRecordings({
                 data-testid={`rail-tab-${key}`}
               >
                 {label}
+                {badge > 0 && (
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                    {badge}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -256,8 +284,27 @@ export default function WeeklyRecordings({
           )}
 
           {tab === "qa" && (
-            <div className="p-6 text-sm text-slate-500" data-testid="rail-qa">
-              Q&amp;A is not wired up yet. Notes for the presenter go under the player.
+            <div className="p-5 space-y-4 max-h-[560px] overflow-y-auto" data-testid="rail-qa">
+              {!current && <div className="text-sm text-slate-400">No recording selected.</div>}
+              {current && qaRows === null && (
+                <div className="text-sm text-slate-400">Loading Q&amp;A…</div>
+              )}
+              {current && qaRows?.length === 0 && (
+                <div className="text-sm text-slate-500" data-testid="rail-qa-empty">
+                  {current.presenter_name || "The presenter"} filed no Q&amp;A with this
+                  recording. It is added on the Weekly Presenter page.
+                </div>
+              )}
+              {(qaRows || []).map((row) => (
+                <div key={row.id} data-testid={`qa-${row.id}`}>
+                  <div className="text-sm font-semibold text-slate-900">{row.question}</div>
+                  {row.answer ? (
+                    <p className="text-sm text-slate-600 whitespace-pre-line mt-1">{row.answer}</p>
+                  ) : (
+                    <p className="text-xs text-amber-700 mt-1">Still open — no answer filed.</p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </aside>
@@ -592,7 +639,19 @@ function CommentThread({ video, comments, onChanged }) {
           </div>
         )}
         {(thread || []).map((c) => (
-          <Comment key={c.id} comment={c} />
+          <Comment
+            key={c.id}
+            comment={c}
+            onReply={
+              canComment
+                ? async (text) => {
+                    await comments.create(video.id, { body: text, parent_id: c.id });
+                    load();
+                    onChanged?.();
+                  }
+                : null
+            }
+          />
         ))}
       </div>
     </div>
@@ -654,8 +713,29 @@ function CommentCard({ comment, nested = false, children }) {
   );
 }
 
-function Comment({ comment }) {
+function Comment({ comment, onReply }) {
   const replies = comment.replies || [];
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    const text = body.trim();
+    if (!text || saving) return;
+    setSaving(true);
+    try {
+      await onReply(text);
+      setBody("");
+      setOpen(false);
+    } catch {
+      // The thread reloads on success; on failure the draft is kept so the
+      // words are not lost, and the composer stays open to try again.
+      setSaving(false);
+      return;
+    }
+    setSaving(false);
+  };
+
   return (
     <CommentCard comment={comment}>
       {replies.length > 0 && (
@@ -663,6 +743,52 @@ function Comment({ comment }) {
           {replies.map((r) => (
             <CommentCard key={r.id} comment={r} nested />
           ))}
+        </div>
+      )}
+
+      {onReply && !open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-2 text-xs font-semibold text-[#0033CC] hover:underline"
+          data-testid={`comment-reply-${comment.id}`}
+        >
+          Reply
+        </button>
+      )}
+
+      {onReply && open && (
+        <div className="mt-2 rounded-lg border border-slate-200 p-2">
+          <textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={2}
+            autoFocus
+            placeholder={`Reply to ${comment.author_name || "this note"}…`}
+            className="w-full text-sm text-slate-800 placeholder:text-slate-400 resize-y outline-none"
+            data-testid={`comment-reply-body-${comment.id}`}
+          />
+          <div className="flex items-center justify-end gap-2 mt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setBody("");
+              }}
+              className="px-3 py-1 text-xs text-slate-500 hover:text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={!body.trim() || saving}
+              className="px-3 py-1 rounded-lg bg-[#0033CC] text-white text-xs font-semibold disabled:opacity-40 hover:bg-[#0028A3]"
+              data-testid={`comment-reply-send-${comment.id}`}
+            >
+              {saving ? "Sending…" : "Reply"}
+            </button>
+          </div>
         </div>
       )}
     </CommentCard>

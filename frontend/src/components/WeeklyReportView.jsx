@@ -66,6 +66,9 @@ export default function WeeklyReportView({
   // create function; the public link passes only a reader, so the composer
   // renders locked instead of posting into a route that would reject it.
   comments,
+  // Reads the Q&A filed with a recording. Read-only on both pages: it is
+  // written on the Weekly Presenter page.
+  qa,
 }) {
   // Which project's recordings the Weekly Presenter panel is showing. Lives
   // here so the header's "Back to overview" can clear it.
@@ -408,6 +411,7 @@ export default function WeeklyReportView({
             from={from}
             to={to}
             comments={comments}
+            qa={qa}
             projectFilter={recordingProject}
             onProjectFilter={setRecordingProject}
           />

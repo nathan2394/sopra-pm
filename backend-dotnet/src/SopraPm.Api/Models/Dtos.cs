@@ -551,6 +551,34 @@ public sealed class PresentationCommentUpdate
     public string? DeliveryStatus { get; set; }
 }
 
+/// <summary>One Q&A pair filed with a recording.</summary>
+public sealed class PresentationQaDto
+{
+    public int Id { get; set; }
+    public int PresentationId { get; set; }
+    public string Question { get; set; } = "";
+    /// <summary>Null while the presenter has posed the question but not answered it.</summary>
+    public string? Answer { get; set; }
+    public int SortOrder { get; set; }
+    public string? CreatedAt { get; set; }
+    public string? UpdatedAt { get; set; }
+}
+
+public sealed class PresentationQaItem
+{
+    public string? Question { get; set; }
+    public string? Answer { get; set; }
+}
+
+/// <summary>
+/// The whole Q&A list for a recording. The save replaces what is stored, so
+/// an omitted row is a deleted row and the order here is the order shown.
+/// </summary>
+public sealed class PresentationQaReplace
+{
+    public List<PresentationQaItem>? Items { get; set; }
+}
+
 public sealed class SupportDto
 {
     public int Id { get; set; }

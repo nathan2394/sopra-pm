@@ -260,6 +260,17 @@ public static class Mappers
         AuthorRole = r.AuthorRole,
     };
 
+    public static PresentationQaDto ToDto(this PresentationQaRow r) => new()
+    {
+        Id = r.Id,
+        PresentationId = r.PresentationId,
+        Question = r.Question,
+        Answer = r.Answer,
+        SortOrder = r.SortOrder,
+        CreatedAt = Iso(r.CreatedAt),
+        UpdatedAt = Iso(r.UpdatedAt),
+    };
+
     public static SupportDto ToDto(this SupportRow r) => new()
     {
         Id = r.Id,

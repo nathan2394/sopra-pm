@@ -200,6 +200,13 @@ export const updatePresentationComment = (commentId, data) =>
 export const deletePresentationComment = (commentId) =>
   client.delete(`/presentation-comments/${commentId}`).then((r) => r.data);
 
+// Q&A the presenter files with a recording. The save replaces the whole list,
+// so an omitted row is a deleted row.
+export const fetchPresentationQa = (presentationId) =>
+  client.get(`/presentations/${presentationId}/qa`).then((r) => r.data);
+export const savePresentationQa = (presentationId, items) =>
+  client.put(`/presentations/${presentationId}/qa`, { items }).then((r) => r.data);
+
 export const fetchProjects = () =>
   client.get("/projects").then((r) => r.data);
 export const createProject = (data) =>

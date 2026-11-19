@@ -7,6 +7,8 @@ import {
   createPresentation,
   updatePresentation,
   deletePresentation,
+  fetchPresentationQa,
+  savePresentationQa,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,6 +64,9 @@ const emptyForm = {
   title: "",
   description: "",
   url: "",
+  // [{ question, answer }] in the order they are shown. Filed with the
+  // recording here; the weekly dashboard's Q&A tab only reads them.
+  qa: [],
 };
 
 export default function WeeklyPresenter() {
@@ -138,13 +143,24 @@ export default function WeeklyPresenter() {
         description: form.description.trim() || null,
         url: form.url.trim(),
       };
-      if (form.id) {
-        await updatePresentation(form.id, payload);
-        toast.success("Presentation updated");
-      } else {
-        await createPresentation(payload);
-        toast.success("Presentation added");
+      // The Q&A hangs off the recording, so it can only be saved once there
+      // is an id to hang it on — on create that means after the POST.
+      const saved = form.id
+        ? await updatePresentation(form.id, payload)
+        : await createPresentation(payload);
+      const presentationId = form.id || saved?.id;
+
+      // Only touch the Q&A when there is something to say, so editing a
+      // recording that never had any does not fire a pointless empty save.
+      if (presentationId && (form.qa.length > 0 || form.id)) {
+        await savePresentationQa(
+          presentationId,
+          form.qa
+            .map((q) => ({ question: (q.question || "").trim(), answer: (q.answer || "").trim() }))
+            .filter((q) => q.question.length > 0),
+        );
       }
+      toast.success(form.id ? "Presentation updated" : "Presentation added");
       setForm(emptyForm);
       await load(week);
     } catch (e) {
@@ -165,7 +181,7 @@ export default function WeeklyPresenter() {
     }
   };
 
-  const edit = (row) =>
+  const edit = async (row) => {
     setForm({
       id: row.id,
       project_id: String(row.project_id),
@@ -173,7 +189,30 @@ export default function WeeklyPresenter() {
       title: row.title || "",
       description: row.description || "",
       url: row.url || "",
+      qa: [],
     });
+    // Fetched after the form is already open: the recording's own fields are
+    // in hand, and a slow or failed Q&A read should not hold them back.
+    try {
+      const qa = await fetchPresentationQa(row.id);
+      setForm((f) =>
+        f.id === row.id
+          ? { ...f, qa: (qa || []).map((q) => ({ question: q.question, answer: q.answer || "" })) }
+          : f,
+      );
+    } catch {
+      toast.error("Could not load the Q&A for this recording");
+    }
+  };
+
+  const setQa = (index, patch) =>
+    setForm((f) => ({
+      ...f,
+      qa: f.qa.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    }));
+  const addQa = () => setForm((f) => ({ ...f, qa: [...f.qa, { question: "", answer: "" }] }));
+  const removeQa = (index) =>
+    setForm((f) => ({ ...f, qa: f.qa.filter((_, i) => i !== index) }));
 
   return (
     <div className="space-y-4" data-testid="presenter-page">
@@ -319,6 +358,69 @@ export default function WeeklyPresenter() {
               className="rounded-sm mt-1 font-mono text-xs"
               data-testid="presenter-url"
             />
+          </div>
+
+          {/* Q&A filed with the recording. Read-only on the weekly dashboard,
+              so this form is the only place it is written. */}
+          <div data-testid="presenter-qa">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs font-mono uppercase tracking-widest text-slate-500">
+                Q&amp;A
+              </Label>
+              <button
+                type="button"
+                onClick={addQa}
+                className="text-xs font-semibold text-[#0033CC] hover:underline"
+                data-testid="presenter-qa-add"
+              >
+                + Add question
+              </button>
+            </div>
+
+            {form.qa.length === 0 ? (
+              <p className="text-xs text-slate-400 mt-1">
+                Questions raised about this recording, answered here so management can read
+                them on the dashboard.
+              </p>
+            ) : (
+              <div className="space-y-2 mt-2">
+                {form.qa.map((row, i) => (
+                  <div
+                    key={i}
+                    className="rounded-sm border border-slate-200 p-2 space-y-1.5"
+                    data-testid={`presenter-qa-row-${i}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <Input
+                        value={row.question}
+                        onChange={(e) => setQa(i, { question: e.target.value })}
+                        placeholder="Question"
+                        maxLength={500}
+                        className="rounded-sm text-sm"
+                        data-testid={`presenter-qa-question-${i}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeQa(i)}
+                        aria-label="Remove this question"
+                        className="shrink-0 px-2 py-2 text-slate-400 hover:text-red-600"
+                        data-testid={`presenter-qa-remove-${i}`}
+                      >
+                        <Trash size={14} />
+                      </button>
+                    </div>
+                    <Textarea
+                      value={row.answer}
+                      onChange={(e) => setQa(i, { answer: e.target.value })}
+                      placeholder="Answer (optional — leave blank to show it as still open)"
+                      rows={2}
+                      className="rounded-sm text-sm"
+                      data-testid={`presenter-qa-answer-${i}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex gap-2 pt-1">

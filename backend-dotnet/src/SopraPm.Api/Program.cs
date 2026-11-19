@@ -118,6 +118,7 @@ app.MapPublicEndpoints(ApiVersion);
 // link. Its own group, so it never inherits the bearer filter below.
 app.MapGroup("/api/public").MapPublicReportEndpoints();
 app.MapGroup("/api/public").MapPublicPresentationCommentEndpoints();
+app.MapGroup("/api/public").MapPublicPresentationQaEndpoints();
 app.MapAuthEndpoints();
 
 // Every other /api/* route requires a valid bearer token.
@@ -135,6 +136,7 @@ api.MapSprintMetricsEndpoints();
 api.MapSupportEndpoints();
 api.MapPresentationEndpoints();
 api.MapPresentationCommentEndpoints();
+api.MapPresentationQaEndpoints();
 api.MapAdminEndpoints();
 api.MapDashboardEndpoints();
 api.MapQaFindingEndpoints();

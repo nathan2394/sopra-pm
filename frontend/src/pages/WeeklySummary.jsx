@@ -4,6 +4,7 @@ import {
   fetchPresentationComments,
   fetchPresentationCommentCounts,
   createPresentationComment,
+  fetchPresentationQa,
 } from "@/lib/api";
 import WeeklyReportView from "@/components/WeeklyReportView";
 
@@ -71,6 +72,7 @@ export default function WeeklySummary() {
         onPrev={() => setWeekStart(addDays(weekStart, -7))}
         onNext={() => setWeekStart(addDays(weekStart, 7))}
         comments={comments}
+        qa={fetchPresentationQa}
       />
     </div>
   );

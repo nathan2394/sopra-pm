@@ -292,6 +292,18 @@ public sealed class PresentationReachability
     public long? PresenterTelegramId { get; init; }
 }
 
+/// <summary>A row of dbo.PresentationQa — one question and its answer.</summary>
+public sealed class PresentationQaRow
+{
+    public int Id { get; init; }
+    public int PresentationId { get; init; }
+    public string Question { get; init; } = "";
+    public string? Answer { get; init; }
+    public int SortOrder { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+}
+
 public sealed class SupportRow
 {
     public int Id { get; init; }
