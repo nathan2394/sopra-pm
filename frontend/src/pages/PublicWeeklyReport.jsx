@@ -42,6 +42,21 @@ export default function PublicWeeklyReport() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
+  // Read-only, and on the same bare fetch as the report itself: no create
+  // function, so the composer renders locked, and no API client, so a 401 can
+  // never bounce a reader to the login page.
+  const comments = useMemo(() => {
+    const withKey = (extra = {}) =>
+      new URLSearchParams({ ...extra, ...(key ? { k: key } : {}) }).toString();
+    const read = (url) =>
+      fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable"))));
+    return {
+      list: (presentationId) =>
+        read(`${API}/public/presentations/${presentationId}/comments?${withKey()}`),
+      counts: (week) => read(`${API}/public/presentations/comment-counts?${withKey({ week })}`),
+    };
+  }, [key]);
+
   useEffect(() => {
     let cancelled = false;
     setData(null);
@@ -75,6 +90,7 @@ export default function PublicWeeklyReport() {
           error={error}
           onPrev={() => goWeek(-1)}
           onNext={() => goWeek(1)}
+          comments={comments}
         />
       </div>
     </div>

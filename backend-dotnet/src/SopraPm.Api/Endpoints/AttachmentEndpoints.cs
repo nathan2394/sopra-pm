@@ -100,6 +100,100 @@ public static class AttachmentEndpoints
             return saved;
         });
 
+        // The same four routes for a QA temuan's lampiran, over
+        // dbo.QaFindingAttachments. The validation, naming and size cap below are
+        // shared; AttachmentDto.ItemId carries the finding id for these.
+        api.MapGet("/qa-findings/{findingId:int}/attachments", async (int findingId, Db db) =>
+        {
+            await RequireAttachmentSchemaAsync(db);
+            var rows = await db.FetchAllAsync<AttachmentMetaRow>(
+                """
+                SELECT Id, FindingId AS ItemId, [Name], ContentType, [Size], CreatedBy, CreatedAt
+                  FROM dbo.QaFindingAttachments
+                 WHERE FindingId=@p0
+                 ORDER BY CreatedAt, Id
+                """,
+                SqlParams.Positional(findingId));
+            return rows.Select(r => r.ToDto()).ToList();
+        });
+
+        api.MapPost("/qa-findings/{findingId:int}/attachments", async (
+            int findingId,
+            [FromQuery(Name = "actor_id")] int? actorId,
+            HttpRequest request,
+            Db db) =>
+        {
+            await RequireAttachmentSchemaAsync(db);
+            if (!request.HasFormContentType)
+                throw ApiException.BadRequest("Expected a multipart/form-data upload");
+
+            var form = await request.ReadFormAsync();
+            if (form.Files.Count == 0) throw ApiException.BadRequest("No file uploaded");
+
+            var exists = await db.FetchOneAsync<int?>(
+                "SELECT Id FROM dbo.QaFindings WHERE Id=@p0", SqlParams.Positional(findingId));
+            if (exists is null) throw ApiException.NotFound("Temuan not found");
+
+            var saved = new List<AttachmentDto>();
+            foreach (var file in form.Files)
+            {
+                if (file.Length == 0) continue;
+                if (file.Length > MaxBytes)
+                    throw ApiException.BadRequest(
+                        $"{file.FileName} is larger than the {MaxBytes / (1024 * 1024)} MB limit");
+
+                await using var stream = file.OpenReadStream();
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                var bytes = buffer.ToArray();
+
+                var contentType = ResolveContentType(file, bytes);
+                var name = BuildName(file, contentType);
+
+                var newId = await db.InsertReturningIdAsync(
+                    """
+                    INSERT INTO dbo.QaFindingAttachments (FindingId, [Name], ContentType, [Size], [Data], CreatedBy)
+                    VALUES (@p0, @p1, @p2, @p3, @p4, @p5)
+                    """,
+                    SqlParams.Positional(findingId, name, contentType, bytes.Length, bytes, actorId));
+
+                saved.Add(new AttachmentDto
+                {
+                    Id = newId,
+                    ItemId = findingId,
+                    Name = name,
+                    ContentType = contentType,
+                    Size = bytes.Length,
+                    CreatedBy = actorId,
+                });
+            }
+
+            if (saved.Count == 0) throw ApiException.BadRequest("No file uploaded");
+            return saved;
+        });
+
+        api.MapGet("/qa-attachments/{attachmentId:int}", async (int attachmentId, Db db) =>
+        {
+            await RequireAttachmentSchemaAsync(db);
+            await using var conn = new SqlConnection(db.ConnectionString);
+            var row = await conn.QueryFirstOrDefaultAsync<AttachmentFileRow>(
+                "SELECT [Name], ContentType, [Data] FROM dbo.QaFindingAttachments WHERE Id=@p0",
+                SqlParams.Positional(attachmentId));
+
+            if (row?.Data is null) throw ApiException.NotFound("Attachment not found");
+            return Results.File(row.Data, row.ContentType ?? "application/octet-stream");
+        });
+
+        api.MapDelete("/qa-attachments/{attachmentId:int}", async (int attachmentId, Db db) =>
+        {
+            await RequireAttachmentSchemaAsync(db);
+            var affected = await db.ExecuteAsync(
+                "DELETE FROM dbo.QaFindingAttachments WHERE Id=@p0",
+                SqlParams.Positional(attachmentId));
+            if (affected == 0) throw ApiException.NotFound("Attachment not found");
+            return Results.Ok(new { ok = true });
+        });
+
         api.MapGet("/attachments/{attachmentId:int}", async (int attachmentId, Db db) =>
         {
             await using var conn = new SqlConnection(db.ConnectionString);
@@ -123,6 +217,22 @@ public static class AttachmentEndpoints
         });
 
         return api;
+    }
+
+    /// <summary>
+    /// Mirrors the guards the QA endpoints use, so a missing migration reads as a
+    /// 503 naming the file to run rather than a SQL error.
+    /// </summary>
+    private static async Task RequireAttachmentSchemaAsync(Db db)
+    {
+        var ready = await db.FetchOneAsync<int>(
+            """
+            SELECT CASE WHEN OBJECT_ID('dbo.QaFindingAttachments', 'U') IS NULL
+                        THEN 0 ELSE 1 END
+            """) == 1;
+        if (!ready)
+            throw ApiException.ServiceUnavailable(
+                "Run database migration 017_qa_finding_attachments.sql before using lampiran.");
     }
 
     /// <summary>

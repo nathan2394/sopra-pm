@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CaretDown, SignOut, UserCircle } from "@phosphor-icons/react";
 
-export default function UserPicker() {
+export default function UserPicker({ compact = false }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -23,12 +23,12 @@ export default function UserPicker() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="flex items-center gap-2 px-2 py-1 rounded-sm border border-slate-200 hover:border-[#0033CC] hover:bg-slate-50 transition-colors"
+          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 transition-colors hover:border-blue-300 hover:bg-slate-50"
           data-testid="user-picker"
         >
           {user ? (
             <div
-              className="w-6 h-6 rounded-sm flex items-center justify-center text-[10px] font-bold text-white font-mono"
+              className="flex h-7 w-7 items-center justify-center rounded-lg font-mono text-[10px] font-bold text-white"
               style={{ backgroundColor: user.avatar_color || "#0033CC" }}
             >
               {user.name.slice(0, 2).toUpperCase()}
@@ -36,7 +36,7 @@ export default function UserPicker() {
           ) : (
             <UserCircle size={20} weight="duotone" className="text-slate-500" />
           )}
-          <div className="text-left">
+          <div className={compact ? "hidden text-left sm:block" : "text-left"}>
             <div className="text-[9px] font-mono uppercase tracking-widest text-slate-500 leading-none">
               Signed in as
             </div>
@@ -47,7 +47,7 @@ export default function UserPicker() {
           <CaretDown size={12} weight="bold" className="text-slate-400" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-56 rounded-xl">
         <DropdownMenuLabel className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
           {user?.email || "Account"}
         </DropdownMenuLabel>

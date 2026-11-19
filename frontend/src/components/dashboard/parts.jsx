@@ -9,7 +9,7 @@ import {
 
 export function Card({ children, className = "", ...rest }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-sm ${className}`} {...rest}>
+    <div className={`bg-white border border-slate-200 rounded-lg shadow-sm ${className}`} {...rest}>
       {children}
     </div>
   );
@@ -107,7 +107,7 @@ export function HealthBadge({ health, title, label }) {
 export function Avatar({ name, color, size = "w-7 h-7 text-xs" }) {
   return (
     <div
-      className={`${size} rounded-sm shrink-0 flex items-center justify-center font-bold text-white font-mono`}
+      className={`${size} rounded-lg shrink-0 flex items-center justify-center font-bold text-white font-mono`}
       style={{ backgroundColor: color || "#64748B" }}
     >
       {(name || "—").slice(0, 2).toUpperCase()}

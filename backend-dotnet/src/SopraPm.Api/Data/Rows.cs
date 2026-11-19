@@ -48,6 +48,79 @@ public sealed class ProjectRow
     public DateTime? CreatedAt { get; init; }
 }
 
+public sealed class ProjectQaControllerRow
+{
+    public int ProjectId { get; init; }
+    public int MemberId { get; init; }
+}
+
+public sealed class QaFindingRow
+{
+    public int Id { get; init; }
+    public string BugRef { get; init; } = "";
+    public int ProjectId { get; init; }
+    public string ProjectName { get; init; } = "";
+    public string? ProjectCode { get; init; }
+    public string? ProjectColor { get; init; }
+    public int? SprintId { get; init; }
+    public int? QaPeriodId { get; init; }
+    public string? SprintName { get; init; }
+    public int? BacklogItemId { get; init; }
+    public string? ItemWbRef { get; init; }
+    public string Environment { get; init; } = "Testing";
+    public string Title { get; init; } = "";
+    public string? Description { get; init; }
+    public string? StepsToReproduce { get; init; }
+    public string? ExpectedResult { get; init; }
+    public string? ActualResult { get; init; }
+    public string Kategori { get; init; } = "Minor";
+    public int Pengali { get; init; } = 2;
+    public string Severity { get; init; } = "Medium";
+    public string Priority { get; init; } = "P3";
+    public string Status { get; init; } = "Open";
+    public int QaControllerId { get; init; }
+    public string QaControllerName { get; init; } = "";
+    public int? ReportedById { get; init; }
+    public string? ReportedByName { get; init; }
+    public string? ReportedByRole { get; init; }
+    public string RetestStatus { get; init; } = "Blm Retest";
+    public DateTime? RetestAt { get; init; }
+    public int? RetestById { get; init; }
+    public string? RetestByName { get; init; }
+    public string? RetestNote { get; init; }
+    public string? CheckStatus { get; init; }
+    public DateTime? CheckAt { get; init; }
+    public int? CheckById { get; init; }
+    public string? CheckByName { get; init; }
+    public string? CheckNote { get; init; }
+    public int AttachmentCount { get; init; }
+    public int? AssignedToId { get; init; }
+    public string? AssignedToName { get; init; }
+    public DateTime FoundAt { get; init; }
+    public DateTime? TargetDate { get; init; }
+    public DateTime? ResolvedAt { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+}
+
+public sealed class QaPeriodRow
+{
+    public int Id { get; init; }
+    public int ProjectId { get; init; }
+    public string ProjectName { get; init; } = "";
+    public string? ProjectCode { get; init; }
+    public string? ProjectColor { get; init; }
+    public string Environment { get; init; } = "";
+    public string? Name { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime? EndDate { get; init; }
+    public string Status { get; init; } = "Active";
+    public DateTime? ClosedAt { get; init; }
+    public int FindingCount { get; init; }
+    public int OpenCount { get; init; }
+    public int CriticalCount { get; init; }
+}
+
 public sealed class BacklogItemRow
 {
     public int Id { get; init; }
@@ -186,6 +259,37 @@ public sealed class PresentationRow
     public string? ProjectCode { get; init; }
     public string? ProjectColor { get; init; }
     public string? PresenterName { get; init; }
+}
+
+/// <summary>A row of dbo.PresentationComments, joined to its author.</summary>
+public sealed class PresentationCommentRow
+{
+    public int Id { get; init; }
+    public int PresentationId { get; init; }
+    public int? ParentId { get; init; }
+    public int? AuthorId { get; init; }
+    public string Body { get; init; } = "";
+    public int? AtSeconds { get; init; }
+    public string Source { get; init; } = "App";
+    public string DeliveryStatus { get; init; } = "Pending";
+    public DateTime? SentAt { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+
+    public string? AuthorName { get; init; }
+    public string? AuthorRole { get; init; }
+}
+
+/// <summary>
+/// Just enough of a presentation to decide whether a note can reach its
+/// presenter: who they are and whether they are on Telegram.
+/// </summary>
+public sealed class PresentationReachability
+{
+    public int Id { get; init; }
+    public int? PresenterId { get; init; }
+    public string? PresenterName { get; init; }
+    public long? PresenterTelegramId { get; init; }
 }
 
 public sealed class SupportRow

@@ -117,6 +117,7 @@ app.MapPublicEndpoints(ApiVersion);
 // The management report is readable without a token so it can be shared by
 // link. Its own group, so it never inherits the bearer filter below.
 app.MapGroup("/api/public").MapPublicReportEndpoints();
+app.MapGroup("/api/public").MapPublicPresentationCommentEndpoints();
 app.MapAuthEndpoints();
 
 // Every other /api/* route requires a valid bearer token.
@@ -133,8 +134,11 @@ api.MapInsightEndpoints();
 api.MapSprintMetricsEndpoints();
 api.MapSupportEndpoints();
 api.MapPresentationEndpoints();
+api.MapPresentationCommentEndpoints();
 api.MapAdminEndpoints();
 api.MapDashboardEndpoints();
+api.MapQaFindingEndpoints();
+api.MapQaPeriodEndpoints();
 
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 

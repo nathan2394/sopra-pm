@@ -17,6 +17,7 @@ import Team from "@/pages/Team";
 import Roadmap from "@/pages/Roadmap";
 import Projects from "@/pages/Projects";
 import ProjectDetail from "@/pages/ProjectDetail";
+import QaFindings from "@/pages/QaFindings";
 import { Toaster } from "@/components/ui/sonner";
 
 function App() {
@@ -41,6 +42,8 @@ function App() {
               <Route path="/sprints" element={<Sprints />} />
               <Route path="/roadmap" element={<Roadmap />} />
               <Route path="/team" element={<Team />} />
+              <Route path="/quality" element={<QaFindings />} />
+              <Route path="/quality/:projectId" element={<QaFindings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>

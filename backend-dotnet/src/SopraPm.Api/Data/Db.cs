@@ -85,6 +85,25 @@ public sealed class Db
         return id ?? throw new InvalidOperationException("INSERT did not return SCOPE_IDENTITY");
     }
 
+    public async Task<T> TransactionAsync<T>(
+        Func<SqlConnection, SqlTransaction, Task<T>> action)
+    {
+        await using var conn = NewConnection();
+        await conn.OpenAsync();
+        await using var transaction = (SqlTransaction)await conn.BeginTransactionAsync();
+        try
+        {
+            var result = await action(conn, transaction);
+            await transaction.CommitAsync();
+            return result;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     public async Task<string> PingAsync()
     {
         var version = await FetchOneAsync<string>("SELECT @@VERSION") ?? "";

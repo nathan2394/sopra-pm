@@ -115,6 +115,27 @@ export const fetchAttachmentObjectUrl = (attachmentId) =>
 export const deleteAttachment = (attachmentId) =>
   client.delete(`/attachments/${attachmentId}`).then((r) => r.data);
 
+// Lampiran on a QA temuan. Same contract as the backlog ones above, over
+// dbo.QaFindingAttachments; the rows come back with the finding id in item_id.
+export const fetchQaAttachments = (findingId) =>
+  client.get(`/qa-findings/${findingId}/attachments`).then((r) => r.data);
+export const uploadQaAttachments = (findingId, files, actorId) => {
+  const body = new FormData();
+  Array.from(files).forEach((f) => body.append("files", f, f.name || "pasted.png"));
+  return client
+    .post(`/qa-findings/${findingId}/attachments`, body, {
+      headers: { "Content-Type": "multipart/form-data" },
+      params: actorId ? { actor_id: actorId } : {},
+    })
+    .then((r) => r.data);
+};
+export const fetchQaAttachmentObjectUrl = (attachmentId) =>
+  client
+    .get(`/qa-attachments/${attachmentId}`, { responseType: "blob" })
+    .then((r) => URL.createObjectURL(r.data));
+export const deleteQaAttachment = (attachmentId) =>
+  client.delete(`/qa-attachments/${attachmentId}`).then((r) => r.data);
+
 // Sprint commitment metrics (capacity vs committed vs done, carry-over)
 export const fetchSprintMetrics = (sprintId) =>
   client.get(`/sprints/${sprintId}/metrics`).then((r) => r.data);
@@ -166,6 +187,19 @@ export const updatePresentation = (id, data) =>
 export const deletePresentation = (id) =>
   client.delete(`/presentations/${id}`).then((r) => r.data);
 
+// Owner comments on a weekly recording. The thread is one level deep: a note
+// and the presenter's answers to it.
+export const fetchPresentationComments = (presentationId) =>
+  client.get(`/presentations/${presentationId}/comments`).then((r) => r.data);
+export const fetchPresentationCommentCounts = (week) =>
+  client.get("/presentations/comment-counts", { params: { week } }).then((r) => r.data);
+export const createPresentationComment = (presentationId, data) =>
+  client.post(`/presentations/${presentationId}/comments`, data).then((r) => r.data);
+export const updatePresentationComment = (commentId, data) =>
+  client.patch(`/presentation-comments/${commentId}`, data).then((r) => r.data);
+export const deletePresentationComment = (commentId) =>
+  client.delete(`/presentation-comments/${commentId}`).then((r) => r.data);
+
 export const fetchProjects = () =>
   client.get("/projects").then((r) => r.data);
 export const createProject = (data) =>
@@ -176,6 +210,22 @@ export const deleteProject = (id) =>
   client.delete(`/projects/${id}`).then((r) => r.data);
 export const fetchProjectSummary = (id) =>
   client.get(`/projects/${id}/summary`).then((r) => r.data);
+
+// QA findings across testing and production environments.
+export const fetchQaFindings = (params = {}) =>
+  client.get("/qa-findings", { params }).then((r) => r.data);
+export const createQaFinding = (data) =>
+  client.post("/qa-findings", data).then((r) => r.data);
+export const updateQaFinding = (id, data) =>
+  client.patch(`/qa-findings/${id}`, data).then((r) => r.data);
+export const deleteQaFinding = (id) =>
+  client.delete(`/qa-findings/${id}`).then((r) => r.data);
+export const fetchQaPeriods = (params = {}) =>
+  client.get("/qa-periods", { params }).then((r) => r.data);
+export const createQaPeriod = (data) =>
+  client.post("/qa-periods", data).then((r) => r.data);
+export const closeQaPeriod = (id) =>
+  client.post(`/qa-periods/${id}/close`).then((r) => r.data);
 
 // Dashboard
 export const fetchSummary = () =>

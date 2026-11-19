@@ -49,6 +49,7 @@ const emptyProject = {
   owner_id: "",
   color: "#0033CC",
   status: "Active",
+  qa_controller_ids: [],
 };
 
 const STATUS_COLOR = {
@@ -123,10 +124,15 @@ export default function Projects() {
       description: p.description || "",
       system: p.system || "",
       owner_id: p.owner_id || "",
+      qa_controller_ids: p.qa_controller_ids || [],
     });
     setOpen(true);
   };
   const save = async () => {
+    if (!form.qa_controller_ids?.length) {
+      toast.error("Assign at least one QA controller before saving.");
+      return;
+    }
     try {
       const payload = {
         ...form,
@@ -134,6 +140,7 @@ export default function Projects() {
         description: form.description || null,
         system: form.system || null,
         owner_id: form.owner_id || null,
+        qa_controller_ids: form.qa_controller_ids.map(Number),
       };
       if (editing) {
         await updateProject(editing.id, payload);
@@ -241,6 +248,13 @@ export default function Projects() {
                     {p.status}
                   </span>
                   {p.system && <SystemBadge system={p.system} />}
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    p.qa_controller_ids?.length
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-red-50 text-red-700"
+                  }`}>
+                    QA {p.qa_controller_ids?.length || 0}
+                  </span>
                 </div>
 
                 {p.description && (
@@ -292,14 +306,14 @@ export default function Projects() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="rounded-sm max-w-xl" data-testid="project-dialog">
-          <DialogHeader>
+        <DialogContent className="max-h-[92vh] max-w-2xl overflow-hidden p-0" data-testid="project-dialog">
+          <DialogHeader className="border-b border-slate-200 px-5 py-4">
             <DialogTitle className="font-display font-black tracking-tight">
               {editing ? `Edit ${editing.name}` : "New Project"}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+          <div className="grid max-h-[calc(92vh-8rem)] grid-cols-1 gap-5 overflow-y-auto p-5 sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <Field label="Name">
                 <Input
                   value={form.name}
@@ -339,6 +353,56 @@ export default function Projects() {
                 </SelectContent>
               </Select>
             </Field>
+            <div className="sm:col-span-2">
+              <Field label="QA controllers (at least one)">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {team
+                      .filter((member) => member.role?.toLowerCase() === "qa")
+                      .map((member) => {
+                        const checked = form.qa_controller_ids?.includes(member.id);
+                        return (
+                          <label
+                            key={member.id}
+                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                              checked
+                                ? "border-blue-200 bg-blue-50 text-blue-900"
+                                : "border-slate-200 bg-white text-slate-700"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) =>
+                                setForm((current) => ({
+                                  ...current,
+                                  qa_controller_ids: event.target.checked
+                                    ? [...(current.qa_controller_ids || []), member.id]
+                                    : (current.qa_controller_ids || []).filter(
+                                        (id) => id !== member.id,
+                                      ),
+                                }))
+                              }
+                              className="h-4 w-4 accent-blue-600"
+                            />
+                            <span>
+                              <span className="block font-semibold">{member.name}</span>
+                              <span className="block text-[10px] text-slate-500">
+                                Project QA controller
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                  {!team.some((member) => member.role?.toLowerCase() === "qa") && (
+                    <p className="text-sm text-red-600">
+                      Add a team member with the QA role before creating a project.
+                    </p>
+                  )}
+                </div>
+              </Field>
+            </div>
             <Field label="System (default tag)">
               <Select
                 value={form.system || "_none"}
@@ -379,7 +443,7 @@ export default function Projects() {
                 </SelectContent>
               </Select>
             </Field>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <Field label="Description">
                 <Textarea
                   value={form.description}
@@ -393,7 +457,7 @@ export default function Projects() {
                 />
               </Field>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <Field label="Color">
                 <div className="flex gap-2">
                   {PROJECT_COLORS.map((c) => (
@@ -413,7 +477,7 @@ export default function Projects() {
               </Field>
             </div>
           </div>
-          <DialogFooter className="gap-2">
+          <DialogFooter className="border-t border-slate-200 px-5 py-4">
             <Button
               variant="outline"
               onClick={() => setOpen(false)}

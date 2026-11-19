@@ -1,30 +1,28 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import UserPicker from "@/components/UserPicker";
+import NexoraLogo, { APP_VERSION } from "@/components/NexoraLogo";
 import {
+  CaretDown,
   ChartLine,
   ClipboardText,
   Rocket,
   Presentation,
   Kanban,
+  List,
   ListChecks,
   Users,
   Calendar,
   GridFour,
-  Lightning,
   FolderOpen,
   VideoCamera,
+  X,
+  Bug,
 } from "@phosphor-icons/react";
 
-// The menu is grouped the way the work actually runs: plan it, deliver it,
-// report on it. Eleven flat links gave no hint which page answered which
-// question — and "Weekly Summary" sitting next to "Sprints" read as if they
-// belonged together, which they do not.
-//
-// `hint` is the tooltip on hover; `section` (derived below) also drives the
-// eyebrow above the page title, so the main area says where you are.
 const NAV_GROUPS = [
   {
-    label: null,
+    label: "Overview",
     items: [
       {
         to: "/",
@@ -95,6 +93,18 @@ const NAV_GROUPS = [
     ],
   },
   {
+    label: "Quality",
+    items: [
+      {
+        to: "/quality",
+        label: "QA & Bugs",
+        icon: Bug,
+        testId: "nav-quality",
+        hint: "Testing and production findings with QA ownership",
+      },
+    ],
+  },
+  {
     label: "Report",
     items: [
       {
@@ -127,12 +137,10 @@ const NAV_GROUPS = [
   },
 ];
 
-const NAV_ITEMS = NAV_GROUPS.flatMap((g) =>
-  g.items.map((item) => ({ ...item, section: g.label })),
+const NAV_ITEMS = NAV_GROUPS.flatMap((group) =>
+  group.items.map((item) => ({ ...item, section: group.label })),
 );
 
-// Every route gets a title. Anything missing here used to fall back to
-// "SOPRA PM", which told the reader nothing about the page they were on.
 const TITLES = {
   "/": "Delivery Dashboard",
   "/projects": "Projects",
@@ -145,124 +153,221 @@ const TITLES = {
   "/roadmap": "Quarterly Roadmap",
   "/deployments": "Deployments",
   "/team": "Team & Ownership",
+  "/quality": "QA & Bug Control",
 };
+
+const SIDEBAR_COLLAPSED_KEY = "sopra_pm_sidebar_collapsed";
 
 export default function Layout() {
   const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState(() =>
+    Object.fromEntries(NAV_GROUPS.map((group) => [group.label, true])),
+  );
+
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+    } catch {
+      // Storage can be unavailable in restricted browser contexts.
+    }
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  const toggleCollapsed = () => {
+    setCollapsed((current) => {
+      const next = !current;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // The layout still works when storage is unavailable.
+      }
+      return next;
+    });
+  };
+
   const onProjectDetail =
     location.pathname.startsWith("/projects/") && location.pathname !== "/projects";
-
+  const onQualityProject =
+    location.pathname.startsWith("/quality/") && location.pathname !== "/quality";
+  const activePath = onProjectDetail ? "/projects" : location.pathname;
   const title = onProjectDetail
     ? "Project Detail"
-    : TITLES[location.pathname] || "SOPRA PM";
-
-  // A project detail page belongs to Projects, so it keeps that section.
+    : onQualityProject
+      ? "Project QA Workspace"
+      : TITLES[location.pathname] || "Nexora Devops";
   const section =
-    NAV_ITEMS.find((i) => i.to === (onProjectDetail ? "/projects" : location.pathname))
-      ?.section || null;
+    NAV_ITEMS.find((item) =>
+      item.to === (onQualityProject ? "/quality" : activePath),
+    )?.section || "Project Manager";
 
   return (
-    <div className="h-screen overflow-hidden flex bg-[#F8F9FA]" data-testid="app-root">
-      {/* Sidebar */}
+    <div className="min-h-screen bg-slate-50 text-slate-900" data-testid="app-root">
+      {mobileOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-slate-950/40 md:hidden"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
       <aside
-        className="w-60 shrink-0 h-screen border-r border-slate-200 bg-white flex flex-col"
+        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white px-3 py-5 transition-[width,transform] duration-200 select-none ${
+          collapsed ? "md:w-[72px]" : "md:w-[280px]"
+        } w-[280px] ${mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
         data-testid="sidebar"
       >
-        <div className="p-5 border-b border-slate-200 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-sm bg-[#0033CC] flex items-center justify-center">
-              <Lightning size={18} weight="fill" color="white" />
-            </div>
-            <div>
-              <div className="font-display font-black text-base tracking-tight text-slate-900 leading-none">
-                SOPRA PM
-              </div>
-              <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500 mt-0.5">
-                IT Control Room
-              </div>
-            </div>
-          </div>
+        <div className={`shrink-0 ${collapsed ? "md:px-0" : "md:px-2"} px-2`}>
+          <NexoraLogo
+            compact={collapsed}
+            className={collapsed ? "justify-center" : ""}
+          />
+          <div className="mt-5 h-px bg-slate-200/80" />
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto p-3 scrollbar-thin">
-          {NAV_GROUPS.map((group, gi) => (
-            <div key={group.label || "top"} className={gi === 0 ? "" : "mt-4"}>
-              {group.label && (
-                <div
-                  className="px-3 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-slate-400"
-                  data-testid={`nav-group-${group.label.toLowerCase()}`}
+        <nav className="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden pr-1 scrollbar-thin">
+          {NAV_GROUPS.map((group) => {
+            const expanded = collapsed || expandedGroups[group.label];
+            return (
+              <div key={group.label} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedGroups((current) => ({
+                      ...current,
+                      [group.label]: !current[group.label],
+                    }))
+                  }
+                  aria-expanded={expanded}
+                  className={`w-full items-center px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-600 ${
+                    collapsed ? "md:hidden" : "flex"
+                  }`}
                 >
                   {group.label}
-                </div>
-              )}
-              <div className="space-y-1">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.to === "/"}
-                      title={item.hint}
-                      data-testid={item.testId}
-                      className={({ isActive }) =>
-                        `flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-colors ${
-                          isActive
-                            ? "bg-[#0033CC] text-white font-semibold"
-                            : "text-slate-700 hover:bg-slate-100"
-                        }`
-                      }
-                    >
-                      <Icon size={18} weight="duotone" />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
+                  <CaretDown
+                    size={12}
+                    weight="bold"
+                    className={`ml-auto transition-transform duration-200 ${
+                      expanded ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {expanded && (
+                  <div className="space-y-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          end={item.to === "/"}
+                          title={collapsed ? item.hint : undefined}
+                          aria-label={collapsed ? item.label : undefined}
+                          data-testid={item.testId}
+                          className={({ isActive }) =>
+                            `flex min-h-10 w-full items-center rounded-xl text-[13px] transition-all duration-150 ${
+                              collapsed
+                                ? "md:justify-center md:px-0"
+                                : "gap-3 px-3"
+                            } gap-3 px-3 ${
+                              isActive
+                                ? "bg-blue-600 font-medium text-white shadow-sm shadow-blue-500/20"
+                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            }`
+                          }
+                        >
+                          <Icon size={18} weight="duotone" className="shrink-0" />
+                          <span className={collapsed ? "md:hidden" : ""}>
+                            {item.label}
+                          </span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div
-          className="p-4 border-t border-slate-200 shrink-0"
+          className="mt-3 shrink-0 border-t border-slate-100 pt-3"
           data-testid="active-cycle"
         >
-          <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Active Cycle
-          </div>
-          <div className="font-display font-bold text-slate-900 mt-1">
-            Q3 2026
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            Jul – Sep · 6 sprints
+          <div
+            className={`rounded-xl border border-slate-200/80 bg-slate-50/70 ${
+              collapsed ? "md:p-2 md:text-center" : "p-2.5"
+            }`}
+          >
+            <div
+              className={`text-[10px] font-mono uppercase tracking-[0.14em] text-slate-500 ${
+                collapsed ? "md:hidden" : ""
+              }`}
+            >
+              Active Cycle
+            </div>
+            <div className={`font-display font-bold text-slate-800 ${collapsed ? "md:text-[10px]" : "mt-1 text-sm"}`}>
+              Q3 2026
+            </div>
+            <div className={`text-[11px] text-slate-500 ${collapsed ? "md:hidden" : "mt-0.5"}`}>
+              Jul – Sep · 6 sprints
+            </div>
+            <div className={`mt-1 text-[10px] text-slate-400 ${collapsed ? "md:hidden" : ""}`}>
+              Nexora Devops {APP_VERSION}
+            </div>
           </div>
         </div>
       </aside>
 
-      {/* Main */}
-      <main className="flex-1 flex flex-col min-w-0 min-h-0">
+      <main
+        className={`min-w-0 transition-[margin] duration-200 ${
+          collapsed ? "md:ml-[72px]" : "md:ml-[280px]"
+        }`}
+      >
         <header
-          className="border-b border-slate-200 bg-white px-8 py-4 flex items-center justify-between shrink-0"
+          className="sticky top-0 z-20 flex h-12 items-center border-b border-slate-200 bg-white px-3"
           data-testid="page-header"
         >
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-              IT Department{section ? ` · ${section}` : " · Project Manager Console"}
+          <button
+            type="button"
+            onClick={() => {
+              if (window.matchMedia("(min-width: 768px)").matches) {
+                toggleCollapsed();
+              } else {
+                setMobileOpen((current) => !current);
+              }
+            }}
+            title={collapsed ? "Expand sidebar" : "Minimize sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Minimize sidebar"}
+            aria-expanded={!collapsed}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+          >
+            {mobileOpen ? <X size={20} /> : <List size={21} />}
+          </button>
+          <div className="ml-3 min-w-0">
+            <div className="truncate text-[10px] font-mono uppercase tracking-[0.14em] text-slate-500">
+              IT Department · {section}
             </div>
             <h1
-              className="font-display font-black text-2xl tracking-tighter text-slate-900 mt-0.5"
+              className="truncate font-display text-base font-bold tracking-tight"
               data-testid="page-title"
             >
               {title}
             </h1>
           </div>
-          <div className="flex items-center gap-4">
-            <UserPicker />
-            <div className="text-right">
-              <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
+          <div className="ml-auto flex items-center gap-3 pl-3">
+            <UserPicker compact />
+            <div className="hidden text-right lg:block">
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-500">
                 Today
               </div>
-              <div className="text-sm font-semibold text-slate-900 font-mono">
+              <div className="font-mono text-xs font-semibold text-slate-800">
                 {new Date().toLocaleDateString("en-GB", {
                   day: "2-digit",
                   month: "short",
@@ -272,7 +377,8 @@ export default function Layout() {
             </div>
           </div>
         </header>
-        <div className="flex-1 min-h-0 overflow-auto p-8 scrollbar-thin">
+
+        <div className="min-h-[calc(100vh-3rem)] p-4 sm:p-6 scrollbar-thin">
           <Outlet />
         </div>
       </main>

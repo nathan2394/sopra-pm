@@ -100,6 +100,7 @@ public sealed class ProjectDto
     public int? OwnerId { get; set; }
     public string Color { get; set; } = "#0033CC";
     public string Status { get; set; } = "Active";
+    public List<int> QaControllerIds { get; set; } = new();
     public string? StartDate { get; set; }
     public string? TargetDate { get; set; }
     /// <summary>YouTube links for this project, ready to embed.</summary>
@@ -116,6 +117,7 @@ public sealed class ProjectCreate
     public int? OwnerId { get; set; }
     public string Color { get; set; } = "#0033CC";
     public string Status { get; set; } = "Active";
+    public List<int> QaControllerIds { get; set; } = new();
 }
 
 public sealed class ProjectUpdate
@@ -129,6 +131,124 @@ public sealed class ProjectUpdate
     public int? OwnerId { get; set; }
     public string? Color { get; set; }
     public string? Status { get; set; }
+    public List<int>? QaControllerIds { get; set; }
+}
+
+public sealed class QaFindingDto
+{
+    public int Id { get; set; }
+    public string BugRef { get; set; } = "";
+    public int ProjectId { get; set; }
+    public string ProjectName { get; set; } = "";
+    public string? ProjectCode { get; set; }
+    public string? ProjectColor { get; set; }
+    public int? SprintId { get; set; }
+    public int? QaPeriodId { get; set; }
+    public string? SprintName { get; set; }
+    public int? BacklogItemId { get; set; }
+    public string? ItemWbRef { get; set; }
+    public string Environment { get; set; } = "Testing";
+    public string Title { get; set; } = "";
+    public string? Description { get; set; }
+    public string? StepsToReproduce { get; set; }
+    public string? ExpectedResult { get; set; }
+    public string? ActualResult { get; set; }
+    public string Kategori { get; set; } = "Minor";
+    public int Pengali { get; set; } = 2;
+    public string Severity { get; set; } = "Medium";
+    public string Priority { get; set; } = "P3";
+    public string Status { get; set; } = "Open";
+    public int QaControllerId { get; set; }
+    public string QaControllerName { get; set; } = "";
+    public int? ReportedById { get; set; }
+    public string? ReportedByName { get; set; }
+    public string? ReportedByRole { get; set; }
+    public string RetestStatus { get; set; } = "Blm Retest";
+    public string? RetestAt { get; set; }
+    public int? RetestById { get; set; }
+    public string? RetestByName { get; set; }
+    public string? RetestNote { get; set; }
+    public string? CheckStatus { get; set; }
+    public string? CheckAt { get; set; }
+    public int? CheckById { get; set; }
+    public string? CheckByName { get; set; }
+    public string? CheckNote { get; set; }
+    public int AttachmentCount { get; set; }
+    public int? AssignedToId { get; set; }
+    public string? AssignedToName { get; set; }
+    public string? FoundAt { get; set; }
+    public string? TargetDate { get; set; }
+    public string? ResolvedAt { get; set; }
+    public string? CreatedAt { get; set; }
+    public string? UpdatedAt { get; set; }
+}
+
+public sealed class QaFindingCreate
+{
+    public int ProjectId { get; set; }
+    public int? SprintId { get; set; }
+    public int? QaPeriodId { get; set; }
+    public int? BacklogItemId { get; set; }
+    public string Environment { get; set; } = "Testing";
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public string? StepsToReproduce { get; set; }
+    public string? ExpectedResult { get; set; }
+    public string? ActualResult { get; set; }
+    public string Kategori { get; set; } = "Minor";
+    public string Severity { get; set; } = "Medium";
+    public string Priority { get; set; } = "P3";
+    public string Status { get; set; } = "Open";
+    public int QaControllerId { get; set; }
+    public int? AssignedToId { get; set; }
+    public string? TargetDate { get; set; }
+}
+
+public sealed class QaFindingUpdate
+{
+    public int? SprintId { get; set; }
+    public int? QaPeriodId { get; set; }
+    public int? BacklogItemId { get; set; }
+    public string? Environment { get; set; }
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+    public string? StepsToReproduce { get; set; }
+    public string? ExpectedResult { get; set; }
+    public string? ActualResult { get; set; }
+    public string? Kategori { get; set; }
+    public string? Severity { get; set; }
+    public string? Priority { get; set; }
+    public string? Status { get; set; }
+    public int? QaControllerId { get; set; }
+    public int? AssignedToId { get; set; }
+    public string? TargetDate { get; set; }
+}
+
+public sealed class QaPeriodDto
+{
+    public int Id { get; set; }
+    public int ProjectId { get; set; }
+    public string ProjectName { get; set; } = "";
+    public string? ProjectCode { get; set; }
+    public string? ProjectColor { get; set; }
+    public string Environment { get; set; } = "";
+    public string? Name { get; set; }
+    public string StartDate { get; set; } = "";
+    public string? EndDate { get; set; }
+    public string Status { get; set; } = "Active";
+    public string? ClosedAt { get; set; }
+    public int FindingCount { get; set; }
+    public int OpenCount { get; set; }
+    public int CriticalCount { get; set; }
+}
+
+public sealed class QaPeriodCreate
+{
+    public int ProjectId { get; set; }
+    public required string Environment { get; set; }
+    public string? Name { get; set; }
+    public required string StartDate { get; set; }
+    public string? EndDate { get; set; }
 }
 
 public sealed class BacklogItemDto
@@ -373,6 +493,62 @@ public sealed class PresentationUpdate
     public string? Description { get; set; }
     public string? Url { get; set; }
     public int? SortOrder { get; set; }
+}
+
+/// <summary>
+/// One owner comment on a recording. <see cref="Replies"/> carries the
+/// presenter's answers; it is always empty on a reply, because the thread is
+/// one level deep.
+/// </summary>
+public sealed class PresentationCommentDto
+{
+    public int Id { get; set; }
+    public int PresentationId { get; set; }
+    public int? ParentId { get; set; }
+    public int? AuthorId { get; set; }
+    public string Body { get; set; } = "";
+    /// <summary>Whole seconds into the recording, or null for a general note.</summary>
+    public int? AtSeconds { get; set; }
+    /// <summary>'App' or 'Telegram' — what the dashboard labels "via Telegram".</summary>
+    public string Source { get; set; } = "App";
+    /// <summary>'Pending' | 'Sent' | 'Replied' | 'Failed'.</summary>
+    public string DeliveryStatus { get; set; } = "Pending";
+    public string? SentAt { get; set; }
+    public string? CreatedAt { get; set; }
+    public string? UpdatedAt { get; set; }
+
+    public string? AuthorName { get; set; }
+    public string? AuthorRole { get; set; }
+
+    public List<PresentationCommentDto> Replies { get; set; } = new();
+}
+
+/// <summary>Note totals for one recording, for the dashboard's project chips.</summary>
+public sealed class PresentationCommentCountDto
+{
+    public int PresentationId { get; set; }
+    public int Total { get; set; }
+    /// <summary>Top-level notes the presenter has not answered yet.</summary>
+    public int Unanswered { get; set; }
+}
+
+public sealed class PresentationCommentCreate
+{
+    public string? Body { get; set; }
+    public int? AtSeconds { get; set; }
+    /// <summary>Set to answer an existing note; omitted for a new one.</summary>
+    public int? ParentId { get; set; }
+}
+
+/// <summary>
+/// Every field optional: null means "leave alone". Body is the author's to
+/// change; DeliveryStatus belongs to whatever carries the note to Telegram.
+/// </summary>
+public sealed class PresentationCommentUpdate
+{
+    public string? Body { get; set; }
+    public int? AtSeconds { get; set; }
+    public string? DeliveryStatus { get; set; }
 }
 
 public sealed class SupportDto

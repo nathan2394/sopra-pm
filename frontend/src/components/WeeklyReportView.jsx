@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { taskStatus } from "@/lib/constants";
+import WeeklyRecordings from "@/components/WeeklyRecordings";
+
+// Stable identity: a fresh [] each render would re-run effects keyed on it.
+const NO_PRESENTATIONS = [];
 
 /**
  * The weekly management report, shared by the signed-in page (/weekly) and the
@@ -51,7 +55,21 @@ const longDate = (s) =>
 const shortDate = (s) =>
   new Date(`${s}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-export default function WeeklyReportView({ from, to, data, error, onPrev, onNext }) {
+export default function WeeklyReportView({
+  from,
+  to,
+  data,
+  error,
+  onPrev,
+  onNext,
+  // How this view reads and writes owner comments. The signed-in page passes a
+  // create function; the public link passes only a reader, so the composer
+  // renders locked instead of posting into a route that would reject it.
+  comments,
+}) {
+  // Which project's recordings the Weekly Presenter panel is showing. Lives
+  // here so the header's "Back to overview" can clear it.
+  const [recordingProject, setRecordingProject] = useState(null);
   // { dim: "project" | "member", key } — null means nothing is drilled into.
   const [selected, setSelected] = useState(null);
   // "tasks" | "videos" — reset on every new selection so a project without
@@ -283,30 +301,44 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onPrev}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm hover:bg-slate-50 print:hidden"
-            data-testid="report-prev"
-          >
-            ←
-          </button>
-          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-right">
-            <span className="block text-xs font-medium text-slate-400 uppercase tracking-wider">
-              Reporting Week
-            </span>
-            <span className="text-sm font-bold text-slate-800" data-testid="report-week">
+          {/* Only meaningful once a project's recordings are filtered in — with
+              nothing drilled into there is no overview to go back to. */}
+          {recordingProject !== null && (
+            <button
+              type="button"
+              onClick={() => setRecordingProject(null)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 print:hidden"
+              data-testid="report-back-to-overview"
+            >
+              <span aria-hidden="true">←</span> Back to overview
+            </button>
+          )}
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={onPrev}
+              aria-label="Previous week"
+              className="px-3 py-2.5 text-slate-500 hover:bg-slate-50 print:hidden"
+              data-testid="report-prev"
+            >
+              ‹
+            </button>
+            <span
+              className="px-3 py-2.5 text-sm font-semibold text-slate-800 whitespace-nowrap border-x border-slate-200"
+              data-testid="report-week"
+            >
               {shortDate(from)} – {longDate(to)}
             </span>
+            <button
+              type="button"
+              onClick={onNext}
+              aria-label="Next week"
+              className="px-3 py-2.5 text-slate-500 hover:bg-slate-50 print:hidden"
+              data-testid="report-next"
+            >
+              ›
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onNext}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm hover:bg-slate-50 print:hidden"
-            data-testid="report-next"
-          >
-            →
-          </button>
         </div>
       </header>
 
@@ -369,6 +401,16 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
               </div>
             ))}
           </div>
+
+          {/* 1b. The week's recordings, and the notes left on them */}
+          <WeeklyRecordings
+            presentations={data.presentations || NO_PRESENTATIONS}
+            from={from}
+            to={to}
+            comments={comments}
+            projectFilter={recordingProject}
+            onProjectFilter={setRecordingProject}
+          />
 
           {/* 2+3. What needs a decision, and what landed — one row */}
           <div
@@ -598,7 +640,7 @@ export default function WeeklyReportView({ from, to, data, error, onPrev, onNext
 
 
           <footer className="text-center text-xs text-slate-400 pb-4">
-            SOPRA PM · generated {longDate(iso(new Date()))}
+            Nexora Devops · generated {longDate(iso(new Date()))}
           </footer>
         </>
       )}

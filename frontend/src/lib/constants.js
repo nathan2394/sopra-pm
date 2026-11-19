@@ -58,6 +58,96 @@ export const ROLES = [
   "AI Engineer",
   "UI/UX",
 ];
+export const QA_ENVIRONMENTS = ["Testing", "Production"];
+/**
+ * Manajemen Temuan categories, in the order the Tambah Temuan form offers them.
+ * PENGALI is the weight a finding still sitting at NOK / Blm Retest takes off the
+ * log score (Nilai Akhir = 100 - sum of open findings x pengali). The API resolves
+ * the multiplier again on write, so this copy only drives the "x10" the pill prints.
+ * Usulan and Data are logged but never scored, hence x0.
+ */
+export const QA_KATEGORI = ["Kosmetik", "Minor", "Mayor", "Fatal", "Usulan", "Data"];
+export const QA_KATEGORI_PENGALI = {
+  Kosmetik: 1,
+  Minor: 2,
+  Mayor: 10,
+  Fatal: 30,
+  Usulan: 0,
+  Data: 0,
+};
+/**
+ * Badge palettes from the Manajemen Temuan design. Kategori, Status Retest and
+ * Status Check all draw from this one set, so a colour means the same thing in
+ * every column of the log.
+ */
+export const QA_TONE = {
+  green: "border-green-200 bg-green-100 text-green-700",
+  amber: "border-amber-200 bg-amber-100 text-amber-700",
+  gray: "border-gray-200 bg-gray-100 text-gray-700",
+  red: "border-red-200 bg-red-100 text-red-700",
+  blue: "border-blue-200 bg-blue-50 text-blue-700",
+  orange: "border-orange-200 bg-orange-100 text-orange-700",
+  outline: "border-gray-300 bg-white text-gray-700",
+};
+export const QA_KATEGORI_TONE = {
+  Kosmetik: "gray",
+  Minor: "blue",
+  Mayor: "amber",
+  Fatal: "red",
+  Usulan: "outline",
+  Data: "outline",
+};
+/** Tester half of the log. Blm Retest is the state a new temuan starts in. */
+export const QA_RETEST_STATUSES = [
+  "OK",
+  "NOK",
+  "Blm Retest",
+  "Confirm",
+  "Diluar Lingkup",
+];
+export const QA_RETEST_TONE = {
+  OK: "green",
+  NOK: "red",
+  "Blm Retest": "gray",
+  Confirm: "blue",
+  "Diluar Lingkup": "outline",
+};
+/** Developer half. No value at all means nobody has answered the temuan yet. */
+export const QA_CHECK_STATUSES = ["Done", "In progress", "Confirm"];
+export const QA_CHECK_TONE = {
+  Done: "green",
+  "In progress": "orange",
+  Confirm: "blue",
+};
+/** A finding still in one of these costs its Kategori's Pengali off the score. */
+export const QA_OPEN_RETEST = ["NOK", "Blm Retest"];
+/**
+ * Severity the API stores alongside a Kategori. Kept here so the form can show the
+ * same mapping the backend applies, and so severity-based metrics stay meaningful.
+ */
+export const QA_KATEGORI_SEVERITY = {
+  Kosmetik: "Low",
+  Minor: "Medium",
+  Mayor: "High",
+  Fatal: "Critical",
+  Usulan: "Low",
+  Data: "Low",
+};
+/**
+ * Who may log a finding. The design splits the log into a tester side and a
+ * developer side and lets only the tester side add temuan, so the engineering
+ * roles are read-only on the add form.
+ */
+export const QA_DEVELOPER_ROLES = ["Backend Dev", "AI Engineer"];
+export const QA_SEVERITIES = ["Critical", "High", "Medium", "Low"];
+export const QA_STATUSES = [
+  "Open",
+  "In Progress",
+  "Ready for Retest",
+  "Resolved",
+  "Closed",
+  "Reopened",
+];
 export const SPRINT_STATUSES = ["Planned", "Active", "Completed"];
 export const PROJECT_STATUSES = ["Active", "Paused", "Completed", "Archived"];
 export const PROJECT_COLORS = [

@@ -877,13 +877,23 @@ function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
 
   return (
     <div
-      className="bg-white border border-slate-200 rounded-sm overflow-x-auto"
+      className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm"
       data-testid="daily-week-grid"
     >
-      <table className="w-full border-collapse text-xs">
+      <table className="w-full min-w-[78rem] table-fixed border-collapse text-xs">
+        <colgroup>
+          <col style={{ width: "11rem" }} />
+          {days.map((d) => (
+            <col
+              key={d}
+              style={{ width: "calc((100% - 17.5rem) / 7)" }}
+            />
+          ))}
+          <col style={{ width: "6.5rem" }} />
+        </colgroup>
         <thead>
           <tr className="bg-slate-50">
-            <th className="sticky left-0 z-10 bg-slate-50 text-left px-3 py-2.5 border-b border-r border-slate-200 font-mono uppercase tracking-widest text-[10px] text-slate-500 min-w-[11rem]">
+            <th className="sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-mono text-[10px] uppercase tracking-widest text-slate-500">
               Name
             </th>
             {days.map((d) => {
@@ -892,8 +902,8 @@ function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
               return (
                 <th
                   key={d}
-                  className={`px-2 py-2.5 border-b border-r border-slate-200 text-left min-w-[8.5rem] ${
-                    isToday ? "bg-[#0033CC]/10" : ""
+                  className={`border-b border-r border-slate-200 px-2.5 py-3 text-left ${
+                    isToday ? "bg-blue-50" : ""
                   }`}
                 >
                   <div
@@ -907,7 +917,7 @@ function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
                 </th>
               );
             })}
-            <th className="px-3 py-2.5 border-b border-slate-200 font-mono uppercase tracking-widest text-[10px] text-slate-500 text-right min-w-[6.5rem]">
+            <th className="border-b border-slate-200 px-3 py-3 text-right font-mono text-[10px] uppercase tracking-widest text-slate-500">
               Total tasks
             </th>
           </tr>
@@ -940,7 +950,7 @@ function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
                 return (
                   <td
                     key={d}
-                    className={`px-2 py-2 border-b border-r border-slate-200 ${
+                    className={`border-b border-r border-slate-200 px-2.5 py-2.5 ${
                       cell.length === 0 ? "bg-rose-50/70" : ""
                     }`}
                     data-testid={`week-cell-${r.id}-${d}`}
@@ -959,11 +969,11 @@ function WeekGrid({ tasks, team, weekStart, search, memberId, onMember }) {
                                 }`}
                               />
                               <span
-                                className="text-[11px] text-slate-700 leading-snug"
+                                className="text-[11px] leading-[1.4] text-slate-700"
                                 style={{
                                   display: "-webkit-box",
                                   WebkitBoxOrient: "vertical",
-                                  WebkitLineClamp: 2,
+                                  WebkitLineClamp: 3,
                                   overflow: "hidden",
                                 }}
                               >

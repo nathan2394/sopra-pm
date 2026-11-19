@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchWeeklyInsight } from "@/lib/api";
+import {
+  fetchWeeklyInsight,
+  fetchPresentationComments,
+  fetchPresentationCommentCounts,
+  createPresentationComment,
+} from "@/lib/api";
 import WeeklyReportView from "@/components/WeeklyReportView";
 
 const iso = (d) =>
@@ -33,6 +38,17 @@ export default function WeeklySummary() {
   const from = iso(weekStart);
   const to = useMemo(() => iso(addDays(weekStart, 6)), [weekStart]);
 
+  // Signed in, so the composer is live. Static, so the report does not see a
+  // new adapter object on every render.
+  const comments = useMemo(
+    () => ({
+      list: fetchPresentationComments,
+      counts: fetchPresentationCommentCounts,
+      create: createPresentationComment,
+    }),
+    [],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setData(null);
@@ -54,6 +70,7 @@ export default function WeeklySummary() {
         error={error}
         onPrev={() => setWeekStart(addDays(weekStart, -7))}
         onNext={() => setWeekStart(addDays(weekStart, 7))}
+        comments={comments}
       />
     </div>
   );

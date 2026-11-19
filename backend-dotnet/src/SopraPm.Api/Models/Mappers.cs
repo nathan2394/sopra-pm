@@ -89,6 +89,73 @@ public static class Mappers
         UpdatedAt = Iso(r.UpdatedAt),
     };
 
+    public static QaPeriodDto ToDto(this QaPeriodRow r) => new()
+    {
+        Id = r.Id,
+        ProjectId = r.ProjectId,
+        ProjectName = r.ProjectName,
+        ProjectCode = r.ProjectCode,
+        ProjectColor = r.ProjectColor,
+        Environment = r.Environment,
+        Name = r.Name,
+        StartDate = IsoDate(r.StartDate)!,
+        EndDate = IsoDate(r.EndDate),
+        Status = r.Status,
+        ClosedAt = Iso(r.ClosedAt),
+        FindingCount = r.FindingCount,
+        OpenCount = r.OpenCount,
+        CriticalCount = r.CriticalCount,
+    };
+
+    public static QaFindingDto ToDto(this QaFindingRow r) => new()
+    {
+        Id = r.Id,
+        BugRef = r.BugRef,
+        ProjectId = r.ProjectId,
+        ProjectName = r.ProjectName,
+        ProjectCode = r.ProjectCode,
+        ProjectColor = r.ProjectColor,
+        SprintId = r.SprintId,
+        QaPeriodId = r.QaPeriodId,
+        SprintName = r.SprintName,
+        BacklogItemId = r.BacklogItemId,
+        ItemWbRef = r.ItemWbRef,
+        Environment = r.Environment,
+        Title = r.Title,
+        Description = r.Description,
+        StepsToReproduce = r.StepsToReproduce,
+        ExpectedResult = r.ExpectedResult,
+        ActualResult = r.ActualResult,
+        Kategori = r.Kategori,
+        Pengali = r.Pengali,
+        Severity = r.Severity,
+        Priority = r.Priority,
+        Status = r.Status,
+        QaControllerId = r.QaControllerId,
+        QaControllerName = r.QaControllerName,
+        ReportedById = r.ReportedById,
+        ReportedByName = r.ReportedByName,
+        ReportedByRole = r.ReportedByRole,
+        RetestStatus = r.RetestStatus,
+        RetestAt = Iso(r.RetestAt),
+        RetestById = r.RetestById,
+        RetestByName = r.RetestByName,
+        RetestNote = r.RetestNote,
+        CheckStatus = r.CheckStatus,
+        CheckAt = Iso(r.CheckAt),
+        CheckById = r.CheckById,
+        CheckByName = r.CheckByName,
+        CheckNote = r.CheckNote,
+        AttachmentCount = r.AttachmentCount,
+        AssignedToId = r.AssignedToId,
+        AssignedToName = r.AssignedToName,
+        FoundAt = Iso(r.FoundAt),
+        TargetDate = IsoDate(r.TargetDate),
+        ResolvedAt = Iso(r.ResolvedAt),
+        CreatedAt = Iso(r.CreatedAt),
+        UpdatedAt = Iso(r.UpdatedAt),
+    };
+
     public static AttachmentDto ToDto(this AttachmentMetaRow r) => new()
     {
         Id = r.Id,
@@ -174,6 +241,23 @@ public static class Mappers
         ProjectCode = r.ProjectCode,
         ProjectColor = r.ProjectColor,
         PresenterName = r.PresenterName,
+    };
+
+    public static PresentationCommentDto ToDto(this PresentationCommentRow r) => new()
+    {
+        Id = r.Id,
+        PresentationId = r.PresentationId,
+        ParentId = r.ParentId,
+        AuthorId = r.AuthorId,
+        Body = r.Body,
+        AtSeconds = r.AtSeconds,
+        Source = r.Source,
+        DeliveryStatus = r.DeliveryStatus,
+        SentAt = Iso(r.SentAt),
+        CreatedAt = Iso(r.CreatedAt),
+        UpdatedAt = Iso(r.UpdatedAt),
+        AuthorName = r.AuthorName,
+        AuthorRole = r.AuthorRole,
     };
 
     public static SupportDto ToDto(this SupportRow r) => new()
