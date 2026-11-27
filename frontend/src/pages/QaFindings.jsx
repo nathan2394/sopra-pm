@@ -28,13 +28,20 @@ import {
   QA_TONE,
 } from "@/lib/constants";
 import {
+  ageDaysOf,
   buildRekap,
   formatStamp,
   nilaiAkhirOf,
   nilaiAkhirTone,
   sumRekap,
+  buildTimeline,
+  statusOf,
+  summarizeProject, 
+  turnOf,
 } from "@/lib/qaScore";
 import { useAuth } from "@/lib/AuthContext";
+import QaDashboard from "@/components/qa/QaDashboard";
+import FindingDrawer from "@/components/FindingDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -67,13 +74,32 @@ import {
   X,
 } from "@phosphor-icons/react";
 
-
-
 /** Sentinels: a Radix Select item cannot carry an empty value. */
 const ALL = "all";
 const UNANSWERED = "Belum ditanggapi";
-const emptyFilters = () => ({ pic: "", kategori: "", retest: [], check: "" });
-
+const emptyFilters = () => ({
+  pic: "",
+  kategori: "",
+  retest: [],
+  check: "",
+  turn: "",
+  age: "",
+  status: "",
+});
+const TURN_LABEL = {
+  dev: "Menunggu Dev",
+  "dev-working": "Dev mengerjakan",
+  retest: "Menunggu Retest QA",
+  reopened: "Reopened",
+};
+const AGE_LABEL = { "0-3": "0–3 hari", "4-7": "4–7 hari", "8+": "> 7 hari" };
+const STATUS_LABELS = [
+  "Open",
+  "In fix",
+  "Ready to retest",
+  "Closed",
+  "Reopened",
+];
 
 const PROJECT_STATUS_TONE = {
   Active: "bg-emerald-50 text-emerald-700",
@@ -81,7 +107,6 @@ const PROJECT_STATUS_TONE = {
   Completed: "bg-blue-50 text-blue-700",
   Archived: "bg-slate-100 text-slate-500",
 };
-
 
 export default function QaFindings() {
   const { user } = useAuth();
@@ -106,7 +131,11 @@ export default function QaFindings() {
   // row until it is saved; attachFor is the temuan whose lampiran dialog is open.
   const [newRow, setNewRow] = useState(null);
   const [newRowError, setNewRowError] = useState(false);
-  const [attachFor, setAttachFor] = useState(null);
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [listSearch, setListSearch] = useState("");
+  const [listSegment, setListSegment] = useState("all");
+  const [listSort, setListSort] = useState("score");
   const [tab, setTab] = useState("general");
   const [draft, setDraft] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
@@ -158,7 +187,9 @@ export default function QaFindings() {
   }, []);
 
   // The log a temuan belongs to is the project the route is on.
-  const currentProject = projects.find((project) => project.id === routeProjectId);
+  const currentProject = projects.find(
+    (project) => project.id === routeProjectId,
+  );
   const logName = currentProject?.name || "Log Temuan";
   const picTest = user?.name || "\u2014";
   const roleSebagai = user?.role || "\u2014";
@@ -168,6 +199,15 @@ export default function QaFindings() {
   const canDev = QA_DEVELOPER_ROLES.includes(user?.role);
   const canTester = !canDev;
 
+  // Developers land on what is waiting for them: Open and Reopened findings.
+  const devDefaultApplied = useRef(false);
+  useEffect(() => {
+    if (canDev && !devDefaultApplied.current) {
+      devDefaultApplied.current = true;
+      setDraft((current) => ({ ...current, status: "Perlu dikerjakan" }));
+      setApplied((current) => ({ ...current, status: "Perlu dikerjakan" }));
+    }
+  }, [canDev]);
 
   const projectRows = useMemo(() => {
     const grouped = new Map();
@@ -236,7 +276,7 @@ export default function QaFindings() {
     }
     setNewRowError(false);
     try {
-      await createQaFinding({
+      const created = await createQaFinding({
         project_id: currentProject.id,
         qa_controller_id: currentProject.qa_controller_ids[0],
         qa_period_id: newRow.qa_period_id,
@@ -248,6 +288,17 @@ export default function QaFindings() {
       });
       setNewRow(null);
       toast.success(`Temuan baru ditambahkan ke ${logName}`);
+      if (pendingFiles.length) {
+        try {
+          if (!created?.id) throw new Error("no id");
+          await uploadQaAttachments(created.id, pendingFiles, user?.id);
+        } catch {
+          toast.error(
+            "Temuan tersimpan, tetapi lampiran gagal diunggah. Tambahkan lagi dari drawer.",
+          );
+        }
+      }
+      setPendingFiles([]);
       await load();
     } catch (requestError) {
       toast.error(
@@ -257,7 +308,8 @@ export default function QaFindings() {
   };
 
   const remove = async (finding) => {
-    if (!window.confirm(`Delete ${finding.bug_ref} – ${finding.title}?`)) return;
+    if (!window.confirm(`Delete ${finding.bug_ref} – ${finding.title}?`))
+      return;
     try {
       await deleteQaFinding(finding.id);
       toast.success(`${finding.bug_ref} deleted`);
@@ -296,18 +348,27 @@ export default function QaFindings() {
       setPeriodDialogOpen(false);
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || "Could not start UAT period.");
+      toast.error(
+        requestError?.response?.data?.detail || "Could not start UAT period.",
+      );
     }
   };
 
   const closePeriod = async (period) => {
-    if (!window.confirm(`Close ${period.name}? New findings will no longer be added to this UAT period.`)) return;
+    if (
+      !window.confirm(
+        `Close ${period.name}? New findings will no longer be added to this UAT period.`,
+      )
+    )
+      return;
     try {
       await closeQaPeriod(period.id);
       toast.success("UAT period closed");
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || "Could not close UAT period.");
+      toast.error(
+        requestError?.response?.data?.detail || "Could not close UAT period.",
+      );
     }
   };
 
@@ -342,7 +403,10 @@ export default function QaFindings() {
                 type="date"
                 value={periodForm.start_date}
                 onChange={(event) =>
-                  setPeriodForm({ ...periodForm, start_date: event.target.value })
+                  setPeriodForm({
+                    ...periodForm,
+                    start_date: event.target.value,
+                  })
                 }
               />
             </Field>
@@ -397,8 +461,12 @@ export default function QaFindings() {
     const needle = search.trim().toLowerCase();
     return logFindings.filter(({ finding }) => {
       if (applied.pic && finding.reported_by_name !== applied.pic) return false;
-      if (applied.kategori && finding.kategori !== applied.kategori) return false;
-      if (applied.retest.length && !applied.retest.includes(finding.retest_status))
+      if (applied.kategori && finding.kategori !== applied.kategori)
+        return false;
+      if (
+        applied.retest.length &&
+        !applied.retest.includes(finding.retest_status)
+      )
         return false;
       if (applied.check === UNANSWERED && finding.check_status) return false;
       if (
@@ -407,6 +475,20 @@ export default function QaFindings() {
         finding.check_status !== applied.check
       )
         return false;
+      if (applied.status) {
+        const key = statusOf(finding).key;
+        if (applied.status === "Perlu dikerjakan") {
+          if (key !== "open" && key !== "reopened") return false;
+        } else if (statusOf(finding).label !== applied.status) return false;
+      }
+      if (applied.turn && turnOf(finding)?.key !== applied.turn) return false;
+      if (applied.age) {
+        const open = ["NOK", "Blm Retest"].includes(finding.retest_status);
+        const days = ageDaysOf(finding);
+        if (!open || days == null) return false;
+        const bucket = days <= 3 ? "0-3" : days <= 7 ? "4-7" : "8+";
+        if (bucket !== applied.age) return false;
+      }
       if (
         needle &&
         !`${finding.bug_ref} ${finding.title} ${finding.description || ""}`
@@ -429,63 +511,325 @@ export default function QaFindings() {
   const pending = useMemo(
     () =>
       logFindings.filter(
-        ({ finding }) => !finding.check_status && finding.retest_status !== "OK",
+        ({ finding }) =>
+          !finding.check_status && finding.retest_status !== "OK",
       ),
     [logFindings],
   );
 
+  // ---- Project list (/quality): one row per project, numbers from its active UAT.
+  const projectSummaries = useMemo(() => {
+    const active = new Map();
+    periods.forEach((period) => {
+      if (period.status === "Active")
+        active.set(`${period.project_id}:${period.environment}`, period);
+    });
+    return projects
+      .filter((project) => project.status !== "Archived")
+      .map((project) => {
+        const testing = active.get(`${project.id}:Testing`);
+        const sum = summarizeProject(
+          testing ? findings.filter((f) => f.qa_period_id === testing.id) : [],
+        );
+        const prodOpen = findings.filter(
+          (f) =>
+            f.project_id === project.id &&
+            f.environment === "Production" &&
+            statusOf(f).key !== "closed",
+        ).length;
+        return { project, testing, sum, prodOpen };
+      });
+  }, [findings, periods, projects]);
+
+  const listCounts = useMemo(
+    () => ({
+      all: projectSummaries.length,
+      uat: projectSummaries.filter((r) => r.testing).length,
+      findings: projectSummaries.filter((r) => r.sum.total > 0).length,
+      none: projectSummaries.filter((r) => !r.testing).length,
+    }),
+    [projectSummaries],
+  );
+
+  const listRows = useMemo(() => {
+    const needle = listSearch.trim().toLowerCase();
+    const rows = projectSummaries.filter((row) => {
+      if (
+        needle &&
+        !`${row.project.name} ${row.project.code || ""}`
+          .toLowerCase()
+          .includes(needle)
+      )
+        return false;
+      if (listSegment === "uat") return Boolean(row.testing);
+      if (listSegment === "findings") return row.sum.total > 0;
+      if (listSegment === "none") return !row.testing;
+      return true;
+    });
+    const byName = (a, b) => a.project.name.localeCompare(b.project.name);
+    return rows.sort((a, b) => {
+      if (listSort === "open") return b.sum.open - a.sum.open || byName(a, b);
+      if (listSort === "name") return byName(a, b);
+      const sa = a.sum.score;
+      const sb = b.sum.score;
+      if (sa === null && sb === null) return byName(a, b);
+      if (sa === null) return 1;
+      if (sb === null) return -1;
+      return sa - sb || byName(a, b);
+    });
+  }, [projectSummaries, listSearch, listSegment, listSort]);
+
+  const listCards = useMemo(() => {
+    const running = projectSummaries.filter((r) => r.testing);
+    const scored = running.filter((r) => r.sum.score !== null);
+    return {
+      running: running.length,
+      open: running.reduce((n, r) => n + r.sum.open, 0),
+      ready: running.reduce((n, r) => n + r.sum.ready, 0),
+      scored: scored.length,
+      avg: scored.length
+        ? Math.round(
+            scored.reduce((n, r) => n + r.sum.score, 0) / scored.length,
+          )
+        : null,
+      lowest: scored.length
+        ? Math.min(...scored.map((r) => r.sum.score))
+        : null,
+    };
+  }, [projectSummaries]);
+
+  const exportProjects = () => {
+    const flat = (value) =>
+      String(value ?? "")
+        .replace(/\s*\n\s*/g, " ")
+        .trim();
+    const cell = (value) => `"${flat(value).replace(/"/g, '""')}"`;
+    const columns = [
+      "Project",
+      "UAT",
+      "Closed",
+      "Total",
+      "Open",
+      "Score",
+      "Prod open",
+    ];
+    const rows = listRows.map(({ project, testing, sum, prodOpen }) =>
+      [
+        project.name,
+        testing
+          ? `${testing.start_date} – ${testing.end_date || "open"}`
+          : "No UAT",
+        sum.closed,
+        sum.total,
+        sum.open,
+        sum.score ?? "",
+        prodOpen,
+      ]
+        .map(cell)
+        .join(","),
+    );
+    const csv = [columns.map(cell).join(","), ...rows].join("\r\n");
+    const url = URL.createObjectURL(
+      new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "qa-bug-control.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!routeProjectId) {
+    const KATEGORI_ORDER = [
+      "Fatal",
+      "Mayor",
+      "Minor",
+      "Kosmetik",
+      "Usulan",
+      "Data",
+    ];
+    const breakdown = (sum) =>
+      [
+        ...KATEGORI_ORDER.filter((k) => sum.byKategori[k]).map(
+          (k) => `${sum.byKategori[k]} ${k.toLowerCase()}`,
+        ),
+        sum.reopened ? `${sum.reopened} reopened` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    const segments = [
+      ["all", `Semua (${listCounts.all})`],
+      ["uat", `UAT aktif (${listCounts.uat})`],
+      ["findings", `Ada temuan (${listCounts.findings})`],
+      ["none", `Belum UAT (${listCounts.none})`],
+    ];
     return (
       <div className="space-y-5" data-testid="qa-project-list">
-        <section>
-          <div className="mb-4">
-            <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Project QA state
+        <section className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-semibold leading-8 text-slate-900">
+              QA &amp; Bug Control
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Open a project's UAT or Production cell to work its findings
-              filtered to that environment.
+            <p className="mt-0.5 text-sm text-slate-500">
+              Projects with an active UAT and open findings appear first.
             </p>
           </div>
-          {error ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-              {error}
+          <Button
+            variant="outline"
+            onClick={exportProjects}
+            data-testid="qa-export-projects"
+          >
+            Export
+          </Button>
+        </section>
+
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <ScoreTile
+            label="UAT running"
+            value={listCards.running}
+            hint={`of ${listCounts.all} projects`}
+          />
+          <ScoreTile
+            label="Open findings"
+            value={listCards.open}
+            valueClass="text-red-700"
+            hint="across all UAT"
+          />
+          <ScoreTile
+            label="Ready to retest"
+            value={listCards.ready}
+            valueClass="text-amber-700"
+            hint="waiting for QA"
+          />
+          <ScoreTile
+            label="Avg score"
+            value={listCards.avg ?? "—"}
+            valueClass={
+              listCards.avg === null
+                ? "text-slate-400"
+                : nilaiAkhirTone(listCards.avg)
+            }
+            hint={
+              listCards.avg === null
+                ? "belum ada UAT dinilai"
+                : `${listCards.scored} UAT dinilai · terendah ${listCards.lowest}`
+            }
+          />
+        </section>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-[240px] max-w-full">
+            <MagnifyingGlass
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <Input
+              value={listSearch}
+              onChange={(event) => setListSearch(event.target.value)}
+              placeholder="Cari project…"
+              className="pl-9"
+              data-testid="qa-project-search"
+            />
+          </div>
+          <div className="flex flex-wrap rounded-lg bg-slate-100 p-1">
+            {segments.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setListSegment(key)}
+                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  listSegment === key
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex-1" />
+          <div className="w-[210px]">
+            <Filter
+              value={listSort}
+              onChange={setListSort}
+              options={[
+                ["score", "Urutkan: Score terendah"],
+                ["open", "Urutkan: Open terbanyak"],
+                ["name", "Urutkan: Nama"],
+              ]}
+            />
+          </div>
+        </div>
+
+        {error ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
+            {error}
+          </div>
+        ) : loading ? (
+          <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
+            Loading project QA state…
+          </div>
+        ) : projectSummaries.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-10 text-center">
+            <div className="font-semibold text-slate-800">
+              No projects under QA control
             </div>
-          ) : loading ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
-              Loading project QA state…
+            <div className="mt-1 text-sm text-slate-500">
+              Archived projects are left out of this list.
             </div>
-          ) : projectRows.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-10 text-center">
-              <div className="font-semibold text-slate-800">
-                No projects under QA control
-              </div>
-              <div className="mt-1 text-sm text-slate-500">
-                Archived projects are left out of this list.
-              </div>
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[60rem] text-sm">
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[56rem] text-[13px]">
+                <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5 font-semibold">Project</th>
+                    <th className="px-3 py-2.5 font-semibold">UAT Period</th>
+                    <th className="px-3 py-2.5 font-semibold">Progress</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">
+                      Open findings
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-semibold">
+                      Score
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-semibold">
+                      Prod open
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-semibold">
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {listRows.length === 0 && (
                     <tr>
-                      <th className="px-4 py-2.5 font-semibold">Project</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">QA</th>
-                      <th className="px-4 py-2.5 font-semibold">UAT</th>
-                      <th className="px-4 py-2.5 font-semibold">Production</th>
-                      <th className="px-4 py-2.5 text-right font-semibold">Period</th>
+                      <td
+                        colSpan={7}
+                        className="px-4 py-10 text-center text-sm text-slate-500"
+                      >
+                        Tidak ada project yang cocok.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {projectRows.map(({ project, testing, production }) => (
+                  )}
+                  {listRows.map(({ project, testing, sum, prodOpen }) => {
+                    const rawDays = testing?.end_date
+                      ? Math.ceil(
+                          (new Date(testing.end_date).getTime() - Date.now()) /
+                            86400000,
+                        )
+                      : NaN;
+                    const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
+                    const pct = sum.total
+                      ? Math.round((sum.closed / sum.total) * 100)
+                      : 0;
+                    return (
                       <tr
                         key={project.id}
                         className="hover:bg-slate-50/70"
                         data-testid={`qa-project-row-${project.id}`}
                       >
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-2">
                           <button
                             type="button"
                             onClick={() => openProject(project.id)}
@@ -493,84 +837,155 @@ export default function QaFindings() {
                             data-testid={`qa-project-open-${project.id}`}
                           >
                             <span
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[10px] font-bold text-white"
-                              style={{ backgroundColor: project.color || "#2563EB" }}
+                              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded text-[9px] font-bold text-white"
+                              style={{
+                                backgroundColor: project.color || "#2563EB",
+                              }}
                             >
-                              {project.code || project.name.slice(0, 2).toUpperCase()}
+                              {project.code ||
+                                project.name.slice(0, 2).toUpperCase()}
                             </span>
-                            <span className="truncate font-semibold text-slate-900 hover:text-blue-700">
+                            <span className="truncate text-[13px] font-semibold text-slate-900 hover:text-blue-700">
                               {project.name}
                             </span>
                           </button>
                         </td>
-                        <td className="px-4 py-2">
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              PROJECT_STATUS_TONE[project.status] ||
-                              "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {project.status || "Active"}
-                          </span>
+                        <td className="px-3 py-2">
+                          {testing ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                Running
+                              </span>
+                              <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
+                                {testing.start_date} –{" "}
+                                {testing.end_date || "open"}
+                                {daysLeft !== null && daysLeft <= 7 && (
+                                  <span
+                                    className={`ml-1 font-semibold ${
+                                      daysLeft < 0
+                                        ? "text-red-600"
+                                        : "text-amber-600"
+                                    }`}
+                                  >
+                                    ·{" "}
+                                    {daysLeft < 0
+                                      ? `lewat ${-daysLeft} hari`
+                                      : `${daysLeft} hari lagi`}
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                              No UAT
+                            </span>
+                          )}
                         </td>
-                        <td className="px-4 py-2 text-xs text-slate-500">
-                          {project.qa_controller_ids?.length || 0}
+                        <td className="px-3 py-2">
+                          {testing ? (
+                            <div className="w-[120px]">
+                              <div className="text-[11px] text-slate-500">
+                                {sum.total
+                                  ? `${sum.closed} of ${sum.total} closed`
+                                  : "No findings yet"}
+                              </div>
+                              <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className="h-full rounded-full bg-blue-600"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
                         </td>
-                        <td className="px-4 py-2">
-                          <EnvCell
-                            label="UAT"
-                            period={testing}
-                            detail={
-                              testing
-                                ? `${testing.start_date} – ${testing.end_date || "open"} · ${testing.open_count} open`
-                                : "No active UAT period"
-                            }
-                            onSelect={() => openProject(project.id, "Testing")}
-                            testId={`qa-project-uat-${project.id}`}
-                          />
+                        <td className="px-3 py-2 text-right">
+                          {testing ? (
+                            <>
+                              <div
+                                className={`text-base font-semibold tabular-nums ${
+                                  sum.open ? "text-red-700" : "text-slate-400"
+                                }`}
+                              >
+                                {sum.open}
+                              </div>
+                              {sum.open > 0 && (
+                                <div className="text-[11px] text-slate-500">
+                                  {breakdown(sum)}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
                         </td>
-                        <td className="px-4 py-2">
-                          <EnvCell
-                            label="Production"
-                            period={production}
-                            detail={
-                              production
-                                ? `Lifetime · ${production.open_count} open`
-                                : "Lifetime period pending migration"
-                            }
-                            onSelect={() => openProject(project.id, "Production")}
-                            testId={`qa-project-prod-${project.id}`}
-                          />
+                        <td className="px-3 py-2 text-right">
+                          {sum.score !== null ? (
+                            <>
+                              <div>
+                                <span
+                                  className={`text-base font-semibold tabular-nums ${nilaiAkhirTone(sum.score)}`}
+                                >
+                                  {sum.score}
+                                </span>{" "}
+                                <span className="text-xs text-slate-400">
+                                  /100
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                −{sum.nilai} poin
+                              </div>
+                            </>
+                          ) : testing ? (
+                            <>
+                              <div className="text-base text-slate-300">—</div>
+                              <div className="text-[11px] text-slate-500">
+                                belum dinilai
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                          {prodOpen}
+                        </td>
+                        <td className="px-3 py-2 text-right">
                           {testing ? (
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => closePeriod(testing)}
+                              className="h-7 px-3 text-xs"
+                              onClick={() => openProject(project.id, "Testing")}
+                              data-testid={`qa-project-uat-${project.id}`}
                             >
-                              Close UAT
+                              Open findings →
                             </Button>
                           ) : (
-                            <Button size="sm" onClick={() => startPeriod(project)}>
+                            <Button
+                              size="sm"
+                              className="h-7 px-3 text-xs"
+                              onClick={() => startPeriod(project)}
+                            >
                               Start UAT
                             </Button>
                           )}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </section>
+          </div>
+        )}
         {periodDialog}
       </div>
     );
   }
-
-
 
   const activePeriod = periods.find(
     (period) =>
@@ -593,6 +1008,44 @@ export default function QaFindings() {
     }
   };
 
+  // Same as patchFinding, but the toast carries an Undo that sends undoPayload.
+  const patchWithUndo = async (finding, payload, message, undoPayload) => {
+    try {
+      const updated = await updateQaFinding(finding.id, payload);
+      setFindings((current) =>
+        current.map((item) => (item.id === finding.id ? updated : item)),
+      );
+      toast.success(
+        message,
+        undoPayload
+          ? {
+              action: {
+                label: "Undo",
+                onClick: async () => {
+                  try {
+                    const back = await updateQaFinding(finding.id, undoPayload);
+                    setFindings((current) =>
+                      current.map((item) =>
+                        item.id === finding.id ? back : item,
+                      ),
+                    );
+                    toast.success("Perubahan dibatalkan");
+                  } catch {
+                    toast.error("Undo gagal.");
+                  }
+                },
+              },
+            }
+          : undefined,
+      );
+      return true;
+    } catch (requestError) {
+      toast.error(
+        requestError?.response?.data?.detail || "Perubahan gagal disimpan.",
+      );
+      return false;
+    }
+  };
 
   const setFilter = (key, value) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -601,13 +1054,19 @@ export default function QaFindings() {
 
   const chips = [];
   if (applied.pic)
-    chips.push({ label: `PIC: ${applied.pic}`, clear: () => setFilter("pic", "") });
+    chips.push({
+      label: `PIC: ${applied.pic}`,
+      clear: () => setFilter("pic", ""),
+    });
   if (applied.kategori)
     chips.push({
       label: `Kategori: ${applied.kategori}`,
       clear: () => setFilter("kategori", ""),
     });
-  if (applied.retest.length && applied.retest.length < QA_RETEST_STATUSES.length)
+  if (
+    applied.retest.length &&
+    applied.retest.length < QA_RETEST_STATUSES.length
+  )
     chips.push({
       label: `Status Retest: ${applied.retest.join(", ")}`,
       clear: () => setFilter("retest", []),
@@ -616,6 +1075,23 @@ export default function QaFindings() {
     chips.push({
       label: `Status Check: ${applied.check}`,
       clear: () => setFilter("check", ""),
+    });
+
+  if (applied.turn)
+    chips.push({
+      label: `Giliran: ${TURN_LABEL[applied.turn]}`,
+      clear: () => setFilter("turn", ""),
+    });
+  if (applied.age)
+    chips.push({
+      label: `Umur: ${AGE_LABEL[applied.age]}`,
+      clear: () => setFilter("age", ""),
+    });
+
+  if (applied.status)
+    chips.push({
+      label: `Status: ${applied.status}`,
+      clear: () => setFilter("status", ""),
     });
 
   const exportCsv = () => {
@@ -636,7 +1112,10 @@ export default function QaFindings() {
       "Keterangan Check",
       "Developer",
     ];
-    const flat = (value) => String(value ?? "").replace(/\s*\n\s*/g, " ").trim();
+    const flat = (value) =>
+      String(value ?? "")
+        .replace(/\s*\n\s*/g, " ")
+        .trim();
     const cell = (value) => `"${flat(value).replace(/"/g, '""')}"`;
     const rows = visible.map(({ finding, no }) =>
       [
@@ -703,7 +1182,10 @@ export default function QaFindings() {
                 </thead>
                 <tbody>
                   {rekap.map((row) => (
-                    <tr key={row.kategori} className="border-t border-slate-100">
+                    <tr
+                      key={row.kategori}
+                      className="border-t border-slate-100"
+                    >
                       <Td className="text-center">{row.no}</Td>
                       <Td>{row.kategori}</Td>
                       <Td className="text-center tabular-nums">{row.ok}</Td>
@@ -711,17 +1193,29 @@ export default function QaFindings() {
                       <Td className="text-center tabular-nums">{row.blm}</Td>
                       <Td className="text-center tabular-nums">{row.conf}</Td>
                       <Td className="text-center tabular-nums">{row.total}</Td>
-                      <Td className="text-center tabular-nums">{row.totalNilai}</Td>
+                      <Td className="text-center tabular-nums">
+                        {row.totalNilai}
+                      </Td>
                     </tr>
                   ))}
                   <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
                     <Td />
                     <Td>Total Keseluruhan</Td>
-                    <Td className="text-center tabular-nums">{rekapTotal.ok}</Td>
-                    <Td className="text-center tabular-nums">{rekapTotal.nok}</Td>
-                    <Td className="text-center tabular-nums">{rekapTotal.blm}</Td>
-                    <Td className="text-center tabular-nums">{rekapTotal.conf}</Td>
-                    <Td className="text-center tabular-nums">{rekapTotal.total}</Td>
+                    <Td className="text-center tabular-nums">
+                      {rekapTotal.ok}
+                    </Td>
+                    <Td className="text-center tabular-nums">
+                      {rekapTotal.nok}
+                    </Td>
+                    <Td className="text-center tabular-nums">
+                      {rekapTotal.blm}
+                    </Td>
+                    <Td className="text-center tabular-nums">
+                      {rekapTotal.conf}
+                    </Td>
+                    <Td className="text-center tabular-nums">
+                      {rekapTotal.total}
+                    </Td>
                     <Td className="text-center tabular-nums">
                       {rekapTotal.totalNilai}
                     </Td>
@@ -747,11 +1241,16 @@ export default function QaFindings() {
                 </thead>
                 <tbody>
                   {rekap.map((row) => (
-                    <tr key={row.kategori} className="border-t border-slate-100">
+                    <tr
+                      key={row.kategori}
+                      className="border-t border-slate-100"
+                    >
                       <Td className="text-center">{row.no}</Td>
                       <Td>{row.kategori}</Td>
                       <Td className="text-center tabular-nums">{row.open}</Td>
-                      <Td className="text-center tabular-nums">{row.pengali}</Td>
+                      <Td className="text-center tabular-nums">
+                        {row.pengali}
+                      </Td>
                       <Td className="text-center tabular-nums">{row.nilai}</Td>
                     </tr>
                   ))}
@@ -769,7 +1268,9 @@ export default function QaFindings() {
                     <Td>Total Skor (100 − Total Nilai)</Td>
                     <Td />
                     <Td />
-                    <Td className={`text-center tabular-nums ${nilaiAkhirClass}`}>
+                    <Td
+                      className={`text-center tabular-nums ${nilaiAkhirClass}`}
+                    >
                       {nilaiAkhir}
                     </Td>
                   </tr>
@@ -830,8 +1331,12 @@ export default function QaFindings() {
                   <Td className="text-center tabular-nums">{rekapTotal.ok}</Td>
                   <Td className="text-center tabular-nums">{rekapTotal.nok}</Td>
                   <Td className="text-center tabular-nums">{rekapTotal.blm}</Td>
-                  <Td className="text-center tabular-nums">{rekapTotal.conf}</Td>
-                  <Td className="text-center tabular-nums">{rekapTotal.total}</Td>
+                  <Td className="text-center tabular-nums">
+                    {rekapTotal.conf}
+                  </Td>
+                  <Td className="text-center tabular-nums">
+                    {rekapTotal.total}
+                  </Td>
                 </tr>
               </tbody>
             </table>
@@ -873,271 +1378,226 @@ export default function QaFindings() {
     </Dialog>
   );
 
+  const visibleFindings = visible.map(({ finding }) => finding);
+  const kpi = visibleFindings.reduce((acc, finding) => {
+    const key = statusOf(finding).key;
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const openCount = (kpi.open || 0) + (kpi.infix || 0) + (kpi.reopened || 0);
+  const closedPct = visibleFindings.length
+    ? Math.round(((kpi.closed || 0) / visibleFindings.length) * 100)
+    : 0;
+  const rawDays = activePeriod?.end_date
+    ? Math.ceil(
+        (new Date(activePeriod.end_date).getTime() - Date.now()) / 86400000,
+      )
+    : NaN;
+  const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
+  const drawerRow = logFindings.find(
+    ({ finding }) => finding.id === selectedId,
+  );
+
   return (
     <div className="space-y-5" data-testid="qa-page">
-      <section className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
+      <section className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <h2 className="text-2xl font-semibold leading-8 text-slate-900">
-            Manajemen Temuan
+            {logName}
           </h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Log temuan UAT per modul — hasil pengujian tester dan tindak lanjut
-            developer
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex gap-1 rounded-xl bg-slate-200 p-1">
-            <button
-              type="button"
-              onClick={() => setTab("general")}
-              data-testid="qa-tab-general"
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold ${
-                tab === "general"
-                  ? "bg-white text-blue-700 shadow-sm"
-                  : "text-slate-600"
-              }`}
-            >
-              General
-              <span className="rounded-full bg-red-500 px-1.5 py-px text-[11px] font-bold text-white">
-                {logFindings.length}
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
+            <span>
+              Tahap{" "}
+              <b className="text-slate-900">
+                {environment === "all" ? "UAT" : environment}
+              </b>
+            </span>
+            <span>
+              Periode{" "}
+              <b className="text-slate-900">
+                {activePeriod
+                  ? `${activePeriod.start_date} – ${activePeriod.end_date || "open"}`
+                  : "belum ada periode aktif"}
+              </b>
+            </span>
+            {daysLeft !== null && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  daysLeft < 0
+                    ? "bg-red-50 text-red-700"
+                    : "bg-amber-50 text-amber-700"
+                }`}
+              >
+                {daysLeft < 0
+                  ? `lewat ${-daysLeft} hari`
+                  : `${daysLeft} hari lagi`}
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("info")}
-              data-testid="qa-tab-info"
-              className={`rounded-lg px-4 py-2 text-xs font-semibold ${
-                tab === "info" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"
-              }`}
-            >
-              Info-Tab
-            </button>
+            )}
+            <span className="inline-flex items-center gap-1 text-xs">
+              <Lock size={12} />
+              Login sebagai {user?.role || "—"} —{" "}
+              {canDev
+                ? "kolom Tester hanya baca"
+                : "kolom Developer hanya baca"}
+            </span>
           </div>
-          <Button variant="outline" onClick={() => navigate("/quality")}>
-            Back to projects
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={exportCsv} data-testid="qa-export">
+            <MicrosoftExcelLogo size={16} className="text-green-600" />
+            Excel
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => setModulOpen(true)}
+            data-testid="qa-open-modul"
+          >
+            <ChartLine size={15} />
+            Rekap Modul
+          </Button>
+          <Button variant="outline" onClick={() => navigate("/quality")}>
+            Semua proyek
+          </Button>
+          {canTester && activePeriod?.environment === "Testing" && (
+            <Button variant="outline" onClick={() => closePeriod(activePeriod)}>
+              Close UAT
+            </Button>
+          )}
+          {canTester && (
+            <Button
+              onClick={() => {
+                setSelectedId(null);
+                startNewRow();
+              }}
+              data-testid="qa-add-finding"
+            >
+              <Plus size={16} weight="bold" />
+              Tambah Temuan
+            </Button>
+          )}
         </div>
       </section>
 
-      <section className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="min-w-0 max-w-[460px] flex-[1_1_320px]">
-          <Label className="mb-1 block text-xs font-medium text-gray-500">
-            Nama Log Temuan
-          </Label>
-          <Filter
-            value={String(routeProjectId)}
-            onChange={(value) => openProject(value, routeEnvironment || undefined)}
-            options={projects
-              .filter((project) => project.status !== "Archived")
-              .map((project) => [
-                String(project.id),
-                `${project.name}  (${
-                  findings.filter((finding) => finding.project_id === project.id)
-                    .length
-                } temuan)`,
-              ])}
-          />
-        </div>
-        <div className="grid flex-[999_1_480px] grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
-          <ScoreTile label="Total Temuan" value={logFindings.length} />
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        <ScoreTile
+          label="Total temuan · sesuai filter"
+          value={visibleFindings.length}
+          hint={`dari ${logFindings.length} di log ini`}
+        />
+        <ScoreTile
+          label="Open"
+          value={openCount}
+          valueClass="text-red-700"
+          hint={`${kpi.reopened || 0} reopened`}
+        />
+        <ScoreTile
+          label="Ready to retest"
+          value={kpi.ready || 0}
+          valueClass="text-amber-700"
+          hint="menunggu QA"
+        />
+        <ScoreTile
+          label="Closed"
+          value={kpi.closed || 0}
+          valueClass="text-green-700"
+          hint={`${closedPct}% selesai`}
+        />
+        <button
+          type="button"
+          onClick={() => setRekapOpen(true)}
+          data-testid="qa-open-rekap"
+          title="Nilai Akhir = 100 − Σ (NOK + Blm Retest) × Pengali"
+          className="text-left"
+        >
           <ScoreTile
-            label="Total Nilai Log"
-            value={rekapTotal.nilai}
-            valueClass="text-amber-700"
-          />
-          <ScoreTile
-            label="Nilai Akhir"
+            label="Nilai akhir ⓘ"
             value={nilaiAkhir}
             valueClass={nilaiAkhirClass}
-            hint={`(100 − ${rekapTotal.nilai}) = ${nilaiAkhir}`}
+            hint={`100 − ${rekapTotal.nilai} poin · Lihat detail`}
           />
-          <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-slate-200 px-3.5 py-3">
-            <div className="text-xs font-medium text-slate-500">
-              Rekap Penilaian
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setRekapOpen(true)}
-              data-testid="qa-open-rekap"
-            >
-              Lihat Detail
-            </Button>
-          </div>
-        </div>
+        </button>
       </section>
 
-      {tab === "info" ? (
-        <section
-          className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 rounded-xl border border-slate-200 bg-white p-5 text-sm"
-          data-testid="qa-info-tab"
-        >
-          <div>
-            <div className="text-xs font-medium text-gray-500">Aplikasi</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{logName}</div>
-          </div>
-          <div>
-            <div className="text-xs font-medium text-gray-500">Tahap</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
-              {environment === "all" ? "UAT" : environment}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs font-medium text-gray-500">
-              Periode Pengujian
-            </div>
-            <div className="mt-0.5 font-semibold text-slate-900">
-              {activePeriod
-                ? `${activePeriod.start_date} – ${activePeriod.end_date || "open"}`
-                : "Belum ada periode aktif"}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs font-medium text-gray-500">Aturan Nilai</div>
-            <div className="mt-0.5 text-slate-700">
-              Nilai Akhir = 100 − Σ (NOK + Blm Retest) × Pengali
-            </div>
-          </div>
-        </section>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-[13px] text-blue-900">
-            <Lock size={16} className="text-blue-600" />
-            <span>
-              <b>Akses {user?.role || "—"}:</b>{" "}
-              {canDev
-                ? "hanya bisa menanggapi bagian Developer (Status Check & Keterangan Check). Bagian Tester hanya bisa dibaca."
-                : "bisa menambah temuan dan mengubah Status Retest. Bagian Developer hanya bisa dibaca."}
-            </span>
-            <span className="ml-auto flex flex-wrap gap-1.5">
-              <AccessPill on={canTester}>Tambah temuan</AccessPill>
-              <AccessPill on={canTester}>Bagian Tester</AccessPill>
-              <AccessPill on={canDev}>Bagian Developer</AccessPill>
-            </span>
-          </div>
+      <QaDashboard
+        findings={logFindings.map(({ finding }) => finding)}
+        filters={applied}
+        onFilter={setFilter}
+      />
 
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div className="max-w-[230px] flex-[1_1_170px]">
-              <Label className="mb-1 block text-xs font-medium text-gray-500">
-                PIC Test
-              </Label>
-              <Filter
-                value={draft.pic || ALL}
-                onChange={(value) =>
-                  setDraft({ ...draft, pic: value === ALL ? "" : value })
-                }
-                options={[
-                  [ALL, "Semua PIC"],
-                  ...picOptions.map((name) => [name, name]),
-                ]}
-              />
-            </div>
-            <div className="max-w-[230px] flex-[1_1_170px]">
-              <Label className="mb-1 block text-xs font-medium text-gray-500">
-                Kategori
-              </Label>
-              <Filter
-                value={draft.kategori || ALL}
-                onChange={(value) =>
-                  setDraft({ ...draft, kategori: value === ALL ? "" : value })
-                }
-                options={[
-                  [ALL, "Semua Kategori"],
-                  ...QA_KATEGORI.map((item) => [item, item]),
-                ]}
-              />
-            </div>
-            <div className="max-w-[230px] flex-[1_1_170px]">
-              <Label className="mb-1 block text-xs font-medium text-gray-500">
-                Status Retest
-              </Label>
-              <RetestMultiSelect
-                values={draft.retest}
-                onChange={(values) => setDraft({ ...draft, retest: values })}
-              />
-            </div>
-            <div className="max-w-[230px] flex-[1_1_170px]">
-              <Label className="mb-1 block text-xs font-medium text-gray-500">
-                Status Check
-              </Label>
-              <Filter
-                value={draft.check || ALL}
-                onChange={(value) =>
-                  setDraft({ ...draft, check: value === ALL ? "" : value })
-                }
-                options={[
-                  [ALL, "Semua Status Check"],
-                  ...QA_CHECK_STATUSES.map((item) => [item, item]),
-                  [UNANSWERED, UNANSWERED],
-                ]}
-              />
-            </div>
-            <Button onClick={() => setApplied({ ...draft })} data-testid="qa-apply-filters">
-              <Funnel size={15} />
-              Submit
-            </Button>
-            <div className="flex-1" />
-            <div className="relative min-w-0 flex-[1_1_200px] max-w-[260px]">
-              <MagnifyingGlass
-                size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari menu atau log temuan"
-                className="pl-9"
-                data-testid="qa-search"
-              />
-            </div>
-            <Button variant="outline" onClick={exportCsv} data-testid="qa-export">
-              <MicrosoftExcelLogo size={16} className="text-green-600" />
-              Excel
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setModulOpen(true)}
-              data-testid="qa-open-modul"
-            >
-              <ChartLine size={15} />
-              Rekap Modul
-            </Button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex rounded-lg bg-slate-100 p-1">
-              {[ALL, ...QA_ENVIRONMENTS].map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => setEnvironment(item === ALL ? "all" : item)}
-                  className={`whitespace-nowrap rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
-                    (environment === "all" ? ALL : environment) === item
-                      ? "bg-white text-blue-700 shadow-sm"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  {item === ALL ? "All environments" : item}
-                </button>
-              ))}
-            </div>
-            <div className="flex-1" />
-            {canTester && (
-              <Button
-                onClick={startNewRow}
-                disabled={Boolean(newRow)}
-                data-testid="qa-add-finding"
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex rounded-lg bg-slate-100 p-1">
+            {[ALL, ...QA_ENVIRONMENTS].map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setEnvironment(item === ALL ? "all" : item)}
+                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  (environment === "all" ? ALL : environment) === item
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
               >
-                <Plus size={16} weight="bold" />
-                Tambah Temuan
-              </Button>
-            )}
+                {item === ALL ? "Semua env" : item}
+              </button>
+            ))}
           </div>
+          <div className="w-[170px]">
+            <Filter
+              value={applied.status || ALL}
+              onChange={(value) =>
+                setFilter("status", value === ALL ? "" : value)
+              }
+              options={[
+                [ALL, "Status: Semua"],
+                ["Perlu dikerjakan", "Perlu dikerjakan"],
+                ...STATUS_LABELS.map((label) => [label, label]),
+              ]}
+            />
+          </div>
+          <div className="w-[160px]">
+            <Filter
+              value={applied.kategori || ALL}
+              onChange={(value) =>
+                setFilter("kategori", value === ALL ? "" : value)
+              }
+              options={[
+                [ALL, "Kategori: Semua"],
+                ...QA_KATEGORI.map((item) => [item, item]),
+              ]}
+            />
+          </div>
+          <div className="w-[150px]">
+            <Filter
+              value={applied.pic || ALL}
+              onChange={(value) => setFilter("pic", value === ALL ? "" : value)}
+              options={[
+                [ALL, "PIC: Semua"],
+                ...picOptions.map((name) => [name, name]),
+              ]}
+            />
+          </div>
+          <div className="flex-1" />
+          <div className="relative min-w-0 max-w-[260px] flex-[1_1_200px]">
+            <MagnifyingGlass
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Cari menu atau log temuan…"
+              className="pl-9"
+              data-testid="qa-search"
+            />
+          </div>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2">
           {chips.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               <span className="text-xs font-medium text-slate-500">
-                Filter Aktif:
+                Filter aktif:
               </span>
               {chips.map((chip) => (
                 <span
@@ -1163,447 +1623,152 @@ export default function QaFindings() {
                 }}
                 className="text-xs font-medium text-red-600 underline"
               >
-                Reset Filter
+                Reset filter
               </button>
-            </div>
+            </>
           )}
-
-          {error ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-              {error}
-            </div>
-          ) : loading ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
-              Memuat log temuan…
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              <table
-                className="min-w-[2230px] border-collapse text-[13px]"
-                data-testid="qa-log-table"
-              >
-                <colgroup>
-                  {[
-                    44, 36, 100, 140, 150, 260, 120, 110, 100, 130, 150, 180, 100,
-                    150, 220, 160, 80,
-                  ].map((width, index) => (
-                    <col key={index} style={{ width: `${width}px` }} />
-                  ))}
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th
-                      colSpan={12}
-                      className="bg-slate-100 px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600"
-                    >
-                      Pengujian · Tester{" "}
-                      <span className="font-medium normal-case tracking-normal text-slate-500">
-                        — {canTester ? "bisa diubah" : "hanya baca"}
-                      </span>
-                    </th>
-                    <th
-                      colSpan={5}
-                      className="border-l border-blue-200 bg-blue-50 px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-blue-700"
-                    >
-                      Tindak Lanjut · Developer{" "}
-                      <span className="font-medium normal-case tracking-normal text-blue-900/70">
-                        — {canDev ? "bisa diubah" : "hanya baca"}
-                      </span>
-                    </th>
-                  </tr>
-                  <tr className="bg-slate-50 text-slate-500">
-                    <Th className="text-center">No</Th>
-                    <Th className="text-center" aria-label="Lampiran">
-                      <Paperclip size={14} />
-                    </Th>
-                    <Th>Tgl Test</Th>
-                    <Th>PIC Test</Th>
-                    <Th>Menu</Th>
-                    <Th>Log Temuan</Th>
-                    <Th>Role Sebagai</Th>
-                    <Th>Kategori</Th>
-                    <Th>Tgl Retest</Th>
-                    <Th>PIC Retest</Th>
-                    <Th>Status Retest</Th>
-                    <Th>Keterangan Retest</Th>
-                    <Th className="border-l border-blue-200 bg-blue-50/60">
-                      Tgl Check
-                    </Th>
-                    <Th className="bg-blue-50/60">Status Check</Th>
-                    <Th className="bg-blue-50/60">Keterangan Check</Th>
-                    <Th className="bg-blue-50/60">Developer</Th>
-                    <Th className="text-right">Aksi</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.length === 0 && !newRow && (
-                    <tr>
-                      <td
-                        colSpan={17}
-                        className="px-4 py-12 text-sm text-slate-500"
-                      >
-                        Belum ada temuan untuk log dan filter ini.
-                      </td>
-                    </tr>
-                  )}
-                  {visible.map((row) => {
-                    const { finding, no } = row;
-                    return (
-                      <tr
-                        key={finding.id}
-                        data-testid={`qa-row-${no}`}
-                        className={
-                          highlightId === finding.id
-                            ? "bg-amber-50 shadow-[inset_3px_0_0_#f59e0b]"
-                            : finding.retest_status === "NOK"
-                              ? "bg-red-50/40"
-                              : ""
-                        }
-                      >
-                        <Td className="text-center font-semibold text-slate-900">
-                          {no}
-                        </Td>
-                        <Td className="text-center">
-                          <button
-                            type="button"
-                            onClick={() => setAttachFor(finding)}
-                            aria-label={`Lampiran baris ${no}`}
-                            data-testid={`qa-lampiran-${no}`}
-                            className="relative inline-flex items-center rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-blue-700"
-                          >
-                            <Paperclip size={15} />
-                            {finding.attachment_count > 0 && (
-                              <span className="ml-0.5 text-[10px] font-bold text-blue-700">
-                                {finding.attachment_count}
-                              </span>
-                            )}
-                          </button>
-                        </Td>
-                        <Td className="whitespace-pre-line tabular-nums">
-                          {formatStamp(finding.found_at)}
-                        </Td>
-                        <Td>{finding.reported_by_name || "—"}</Td>
-                        <Td>
-                          {canTester ? (
-                            <InlineText
-                              value={finding.title}
-                              multiline={false}
-                              placeholder="mis. Purchase Order - Form Edit"
-                              ariaLabel={`Menu baris ${no}`}
-                              testId={`qa-menu-${no}`}
-                              onSave={(text) =>
-                                patchFinding(
-                                  finding,
-                                  { title: text },
-                                  `Menu baris ${no} disimpan`,
-                                )
-                              }
-                            />
-                          ) : (
-                            finding.title
-                          )}
-                        </Td>
-                        <Td className="text-slate-900">
-                          {canTester ? (
-                            <InlineText
-                              value={finding.description}
-                              placeholder="Jelaskan langkah, hasil yang muncul dan hasil yang diharapkan"
-                              ariaLabel={`Log Temuan baris ${no}`}
-                              testId={`qa-log-${no}`}
-                              onSave={(text) =>
-                                patchFinding(
-                                  finding,
-                                  { description: text },
-                                  `Log Temuan baris ${no} disimpan`,
-                                )
-                              }
-                            />
-                          ) : (
-                            <span className="whitespace-pre-line">
-                              {finding.description}
-                            </span>
-                          )}
-                        </Td>
-                        <Td className="text-slate-500">
-                          {finding.reported_by_role || "—"}
-                        </Td>
-                        <Td>
-                          {canTester ? (
-                            <StatusSelect
-                              value={finding.kategori}
-                              tone={QA_KATEGORI_TONE[finding.kategori]}
-                              options={QA_KATEGORI}
-                              onChange={(value) =>
-                                patchFinding(
-                                  finding,
-                                  {
-                                    kategori: value,
-                                    severity: QA_KATEGORI_SEVERITY[value],
-                                  },
-                                  `Kategori baris ${no} → ${value}`,
-                                )
-                              }
-                              testId={`qa-kategori-${no}`}
-                            />
-                          ) : (
-                            <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
-                              {finding.kategori}
-                            </Pill>
-                          )}
-                        </Td>
-                        <Td className="whitespace-pre-line tabular-nums">
-                          {formatStamp(finding.retest_at)}
-                        </Td>
-                        <Td>{finding.retest_by_name || "—"}</Td>
-                        <Td>
-                          {canTester ? (
-                            <StatusSelect
-                              value={finding.retest_status}
-                              tone={QA_RETEST_TONE[finding.retest_status]}
-                              options={QA_RETEST_STATUSES}
-                              onChange={(value) =>
-                                patchFinding(
-                                  finding,
-                                  { retest_status: value },
-                                  `Status Retest temuan ${no} → ${value}`,
-                                )
-                              }
-                              testId={`qa-retest-${no}`}
-                            />
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              <Pill tone={QA_RETEST_TONE[finding.retest_status]}>
-                                {finding.retest_status}
-                              </Pill>
-                              <Lock size={11} className="text-slate-400" />
-                            </span>
-                          )}
-                        </Td>
-                        <Td className="whitespace-pre-line">
-                          {finding.retest_note}
-                        </Td>
-                        <Td className="whitespace-pre-line border-l border-blue-100 tabular-nums">
-                          {formatStamp(finding.check_at)}
-                        </Td>
-                        <Td>
-                          {canDev ? (
-                            <StatusSelect
-                              value={finding.check_status || ""}
-                              tone={
-                                finding.check_status
-                                  ? QA_CHECK_TONE[finding.check_status]
-                                  : "outline"
-                              }
-                              options={QA_CHECK_STATUSES}
-                              placeholder="+ Tanggapi"
-                              onChange={(value) =>
-                                patchFinding(
-                                  finding,
-                                  { check_status: value },
-                                  `Status Check temuan ${no} → ${value}`,
-                                )
-                              }
-                              testId={`qa-check-${no}`}
-                            />
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              {finding.check_status ? (
-                                <Pill tone={QA_CHECK_TONE[finding.check_status]}>
-                                  {finding.check_status}
-                                </Pill>
-                              ) : (
-                                <span className="text-xs text-slate-500">
-                                  Menunggu developer
-                                </span>
-                              )}
-                              <Lock size={11} className="text-slate-400" />
-                            </span>
-                          )}
-                        </Td>
-                        <Td>
-                          {canDev ? (
-                            <InlineText
-                              value={finding.check_note}
-                              placeholder="Tambah keterangan…"
-                              ariaLabel={`Keterangan Check baris ${no}`}
-                              testId={`qa-note-${no}`}
-                              onSave={(text) =>
-                                patchFinding(
-                                  finding,
-                                  { check_note: text },
-                                  `Keterangan Check baris ${no} disimpan`,
-                                )
-                              }
-                            />
-                          ) : (
-                            <span className="whitespace-pre-line">
-                              {finding.check_note}
-                            </span>
-                          )}
-                        </Td>
-                        <Td>{finding.check_by_name || "—"}</Td>
-                        <Td className="text-right">
-                          {canTester && (
-                            <button
-                              type="button"
-                              onClick={() => remove(finding)}
-                              className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                              aria-label={`Hapus temuan ${no}`}
-                            >
-                              <Trash size={14} />
-                            </button>
-                          )}
-                        </Td>
-                      </tr>
-                    );
-                  })}
-                  {newRow && (
-                    <>
-                      <tr className="bg-blue-50/50" data-testid="qa-draft-row">
-                        <Td className="text-center font-semibold text-slate-900">
-                          {logFindings.length + 1}
-                        </Td>
-                        <Td className="text-center">
-                          <span
-                            title="Simpan temuan dulu sebelum menambah lampiran"
-                            className="inline-flex p-1 text-slate-300"
-                          >
-                            <Paperclip size={15} />
-                          </span>
-                        </Td>
-                        <Td className="text-slate-400">—</Td>
-                        <Td>{picTest}</Td>
-                        <Td>
-                          <InlineText
-                            value={newRow.title}
-                            multiline={false}
-                            autoFocus
-                            placeholder="mis. Purchase Order - Form Edit"
-                            ariaLabel="Menu temuan baru"
-                            testId="qa-draft-menu"
-                            live
-                            onSave={(text) =>
-                              setNewRow((current) => ({ ...current, title: text }))
-                            }
-                          />
-                        </Td>
-                        <Td>
-                          <InlineText
-                            value={newRow.description}
-                            placeholder="Jelaskan langkah, hasil yang muncul dan hasil yang diharapkan"
-                            ariaLabel="Log temuan baru"
-                            testId="qa-draft-log"
-                            live
-                            onSave={(text) =>
-                              setNewRow((current) => ({
-                                ...current,
-                                description: text,
-                              }))
-                            }
-                          />
-                        </Td>
-                        <Td className="text-slate-500">{roleSebagai}</Td>
-                        <Td>
-                          <StatusSelect
-                            value={newRow.kategori}
-                            tone={QA_KATEGORI_TONE[newRow.kategori]}
-                            options={QA_KATEGORI}
-                            onChange={(value) =>
-                              setNewRow((current) => ({
-                                ...current,
-                                kategori: value,
-                              }))
-                            }
-                            testId="qa-draft-kategori"
-                          />
-                        </Td>
-                        <Td className="text-slate-400">—</Td>
-                        <Td className="text-slate-400">—</Td>
-                        <Td>
-                          <Pill tone={QA_RETEST_TONE["Blm Retest"]}>
-                            Blm Retest
-                          </Pill>
-                        </Td>
-                        <Td />
-                        <Td className="border-l border-blue-100 text-slate-400">
-                          —
-                        </Td>
-                        <Td className="text-xs text-slate-500">
-                          Menunggu developer
-                        </Td>
-                        <Td />
-                        <Td className="text-slate-400">—</Td>
-                        <Td className="text-right">
-                          <div className="flex justify-end gap-0.5">
-                            <button
-                              type="button"
-                              onClick={saveNewRow}
-                              aria-label="Simpan temuan baru"
-                              data-testid="qa-draft-save"
-                              className="rounded p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                            >
-                              <Check size={15} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setNewRow(null);
-                                setNewRowError(false);
-                              }}
-                              aria-label="Batalkan temuan baru"
-                              data-testid="qa-draft-cancel"
-                              className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                            >
-                              <X size={15} weight="bold" />
-                            </button>
-                          </div>
-                        </Td>
-                      </tr>
-                      {newRowError && (
-                        <tr className="bg-blue-50/50">
-                          <Td />
-                          <Td />
-                          <Td />
-                          <Td />
-                          <Td colSpan={13} className="text-xs text-red-600">
-                            Menu dan Log Temuan wajib diisi.
-                          </Td>
-                        </tr>
-                      )}
-                    </>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <p className="text-xs text-slate-500">
-            Bagian yang terkunci hanya bisa dibaca oleh role ini. Tanggal dan nama
-            PIC / Developer terisi otomatis dari user yang login.
-          </p>
+          <span className="ml-auto text-xs text-slate-400">
+            Filter langsung diterapkan — tanpa tombol Submit
+          </span>
         </div>
-      )}
 
-      {attachFor && (
-        <LampiranDialog
-          finding={attachFor}
-          no={
-            logFindings.find(({ finding }) => finding.id === attachFor.id)?.no ??
-            0
-          }
-          canEdit={canTester}
-          actorId={user?.id}
-          onClose={() => setAttachFor(null)}
-          onChanged={load}
-        />
-      )}
+        {error ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
+            {error}
+          </div>
+        ) : loading ? (
+          <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
+            Memuat log temuan…
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table
+              className="w-full border-collapse text-[13px]"
+              data-testid="qa-log-table"
+            >
+              <thead>
+                <tr className="bg-slate-50 text-slate-500">
+                  {[
+                    "No",
+                    "Status",
+                    "Menu",
+                    "Log Temuan",
+                    "Kategori",
+                    "Env",
+                    "Tester",
+                    "Developer",
+                    "Update Terakhir",
+                  ].map((label) => (
+                    <Th
+                      key={label}
+                      className="text-[11px] uppercase tracking-wider"
+                    >
+                      {label}
+                    </Th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="px-4 py-12 text-sm text-slate-500"
+                    >
+                      Belum ada temuan untuk log dan filter ini.
+                    </td>
+                  </tr>
+                )}
+                {visible.map(({ finding, no }) => {
+                  const status = statusOf(finding);
+                  const last = buildTimeline(finding)[0];
+                  const picked =
+                    selectedId === finding.id || highlightId === finding.id;
+                  return (
+                    <tr
+                      key={finding.id}
+                      data-testid={`qa-row-${no}`}
+                      onClick={() => setSelectedId(finding.id)}
+                      className={`cursor-pointer hover:bg-slate-50 ${
+                        picked ? "bg-blue-50/60" : ""
+                      }`}
+                    >
+                      <Td className="font-semibold text-slate-900">{no}</Td>
+                      <Td>
+                        <Pill tone={status.tone}>● {status.label}</Pill>
+                      </Td>
+                      <Td className="font-semibold text-slate-900">
+                        {finding.title}
+                      </Td>
+                      <Td>
+                        <span className="line-clamp-2 whitespace-pre-line">
+                          {finding.description}
+                        </span>
+                      </Td>
+                      <Td>
+                        <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
+                          {finding.kategori}
+                        </Pill>
+                      </Td>
+                      <Td>{finding.environment}</Td>
+                      <Td>{finding.reported_by_name || "—"}</Td>
+                      <Td>{finding.check_by_name || "—"}</Td>
+                      <Td>
+                        {last ? (
+                          <>
+                            <div className="whitespace-pre-line tabular-nums">
+                              {formatStamp(last.at.toISOString())}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {last.label}
+                            </div>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <FindingDrawer
+        mode={newRow ? "new" : "view"}
+        open={Boolean(newRow) || Boolean(drawerRow)}
+        onClose={() => {
+          setNewRow(null);
+          setNewRowError(false);
+          setPendingFiles([]);
+          setSelectedId(null);
+        }}
+        finding={drawerRow?.finding}
+        no={drawerRow?.no}
+        canTester={canTester}
+        canDev={canDev}
+        userName={user?.name}
+        userRole={user?.role}
+        onPatch={patchWithUndo}
+        onDelete={remove}
+        actorId={user?.id}
+        onAttachmentsChanged={load}
+        pendingFiles={pendingFiles}
+        setPendingFiles={setPendingFiles}
+        newRow={newRow}
+        setNewRow={setNewRow}
+        newRowError={newRowError}
+        onSaveNew={saveNewRow}
+      />
+
       {rekapDialog}
       {modulDialog}
       {periodDialog}
     </div>
   );
 }
-
 
 function Filter({ value, onChange, options, placeholder, className = "" }) {
   return (
@@ -1613,7 +1778,9 @@ function Filter({ value, onChange, options, placeholder, className = "" }) {
       </SelectTrigger>
       <SelectContent>
         {options.map(([optionValue, label]) => (
-          <SelectItem key={optionValue} value={optionValue}>{label}</SelectItem>
+          <SelectItem key={optionValue} value={optionValue}>
+            {label}
+          </SelectItem>
         ))}
       </SelectContent>
     </Select>
@@ -1630,7 +1797,6 @@ function Field({ label, children }) {
     </div>
   );
 }
-
 
 function Th({ className = "", children, ...props }) {
   return (
@@ -1684,7 +1850,9 @@ function ScoreTile({ label, value, valueClass = "text-slate-900", hint }) {
   return (
     <div className="rounded-xl border border-slate-200 px-3.5 py-3">
       <div className="text-xs font-medium text-slate-500">{label}</div>
-      <div className={`text-2xl font-semibold leading-8 tabular-nums ${valueClass}`}>
+      <div
+        className={`text-2xl font-semibold leading-8 tabular-nums ${valueClass}`}
+      >
         {value}
       </div>
       {hint && <div className="text-[11px] text-slate-500">{hint}</div>}
@@ -1787,7 +1955,9 @@ function Box({ on }) {
   return (
     <span
       className={`inline-flex h-4 w-4 flex-none items-center justify-center rounded border ${
-        on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white"
+        on
+          ? "border-blue-600 bg-blue-600 text-white"
+          : "border-slate-300 bg-white"
       }`}
     >
       {on && "✓"}
@@ -1852,7 +2022,11 @@ function InlineText({
       "w-full rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] leading-[19px] text-slate-700 placeholder:text-slate-400 hover:border-slate-200 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100",
   };
   return multiline ? (
-    <textarea rows={rows} {...shared} className={`${shared.className} resize-y`} />
+    <textarea
+      rows={rows}
+      {...shared}
+      className={`${shared.className} resize-y`}
+    />
   ) : (
     <input type="text" {...shared} />
   );
@@ -1936,7 +2110,9 @@ function LampiranDialog({ finding, no, canEdit, actorId, onClose, onChanged }) {
       setReloadKey((current) => current + 1);
       onChanged?.();
     } catch (requestError) {
-      setProblem(requestError?.response?.data?.detail || "Hapus lampiran gagal.");
+      setProblem(
+        requestError?.response?.data?.detail || "Hapus lampiran gagal.",
+      );
     } finally {
       setBusy(false);
     }
@@ -2002,7 +2178,9 @@ function LampiranDialog({ finding, no, canEdit, actorId, onClose, onChanged }) {
           {canEdit && (
             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-slate-300 p-3 text-[13px] text-slate-500 hover:border-blue-300 hover:text-blue-700">
               <Paperclip size={18} />
-              {busy ? "Mengunggah…" : "Lampirkan screenshot / rekaman (PNG, JPEG, GIF, WEBP, PDF — maks 10 MB)"}
+              {busy
+                ? "Mengunggah…"
+                : "Lampirkan screenshot / rekaman (PNG, JPEG, GIF, WEBP, PDF — maks 10 MB)"}
               <input
                 type="file"
                 multiple
@@ -2029,29 +2207,31 @@ function LampiranDialog({ finding, no, canEdit, actorId, onClose, onChanged }) {
   );
 }
 
-
-function EnvCell({ label, period, detail, onSelect, testId }) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      data-testid={testId}
-      aria-label={`Open ${label} findings`}
-      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-blue-50"
-    >
-      <span
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-          period ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-        }`}
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${
-            period ? "bg-emerald-500" : "bg-slate-400"
-          }`}
-        />
-        {period ? "Active" : "Not active"}
-      </span>
-      <span className="truncate text-xs text-slate-500">{detail}</span>
-    </button>
-  );
-}
+// tandain
+// function EnvCell({ label, period, detail, onSelect, testId }) {
+//   return (
+//     <button
+//       type="button"
+//       onClick={onSelect}
+//       data-testid={testId}
+//       aria-label={`Open ${label} findings`}
+//       className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-blue-50"
+//     >
+//       <span
+//         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+//           period
+//             ? "bg-emerald-50 text-emerald-700"
+//             : "bg-slate-100 text-slate-500"
+//         }`}
+//       >
+//         <span
+//           className={`h-1.5 w-1.5 rounded-full ${
+//             period ? "bg-emerald-500" : "bg-slate-400"
+//           }`}
+//         />
+//         {period ? "Active" : "Not active"}
+//       </span>
+//       <span className="truncate text-xs text-slate-500">{detail}</span>
+//     </button>
+//   );
+// }

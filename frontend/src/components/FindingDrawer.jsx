@@ -1,0 +1,591 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Lock, Trash } from "@phosphor-icons/react";
+import AttachmentPanel from "@/components/AttachmentPanel";
+import {
+  QA_CHECK_STATUSES,
+  QA_KATEGORI,
+  QA_KATEGORI_SEVERITY,
+  QA_KATEGORI_TONE,
+  QA_RETEST_STATUSES,
+  QA_TONE,
+} from "@/lib/constants";
+import { buildTimeline, formatStamp, statusOf } from "@/lib/qaScore";
+
+const fmt = (iso) => (iso ? formatStamp(iso).replace("\n", " ") : "—");
+const fmtDate = (date) =>
+  date ? formatStamp(date.toISOString()).replace("\n", " ") : "—";
+const selectCls =
+  "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
+const labelCls = "mb-1 block text-xs text-slate-500";
+const DOT = {
+  red: "border-red-500",
+  green: "border-green-500",
+  orange: "border-orange-500",
+  blue: "border-blue-500",
+};
+
+function Pill({ tone, children }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+        QA_TONE[tone] || QA_TONE.gray
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
+function SectionTitle({ children, locked }) {
+  return (
+    <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+      {children}
+      <span
+        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal ${
+          locked ? "bg-slate-100 text-slate-500" : "bg-blue-50 text-blue-700"
+        }`}
+      >
+        {locked && <Lock size={10} />}
+        {locked ? "hanya baca" : "bisa diubah"}
+      </span>
+    </div>
+  );
+}
+
+function LockedBox({ children }) {
+  return (
+    <div className="space-y-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-800">
+      {children}
+    </div>
+  );
+}
+
+function ReadField({ label, children }) {
+  return (
+    <div>
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="whitespace-pre-line">{children || "—"}</div>
+    </div>
+  );
+}
+
+function ViewBody({
+  finding,
+  no,
+  canTester,
+  canDev,
+  userName,
+  onPatch,
+  onDelete,
+  actorId,
+  onAttachmentsChanged,
+  onClose,
+}) {
+  const [title, setTitle] = useState(finding.title || "");
+  const [description, setDescription] = useState(finding.description || "");
+  const [kategori, setKategori] = useState(finding.kategori);
+  const [retestStatus, setRetestStatus] = useState(finding.retest_status);
+  const [retestNote, setRetestNote] = useState(finding.retest_note || "");
+  const [checkStatus, setCheckStatus] = useState(
+    finding.check_status || "In progress",
+  );
+  const [checkNote, setCheckNote] = useState(finding.check_note || "");
+  const [busy, setBusy] = useState(false);
+  const status = statusOf(finding);
+  const timeline = buildTimeline(finding);
+
+  const diffs = [
+    ["title", title, finding.title || ""],
+    ["description", description, finding.description || ""],
+    ["kategori", kategori, finding.kategori],
+    ["retest_status", retestStatus, finding.retest_status],
+    ["retest_note", retestNote, finding.retest_note || ""],
+  ].filter(([, next, current]) => next !== current);
+  const testerDirty = canTester && diffs.length > 0;
+
+  const saveTester = async () => {
+    if (!diffs.length) return;
+    const payload = {};
+    const undo = {};
+    diffs.forEach(([key, next, current]) => {
+      payload[key] = next;
+      undo[key] = current;
+    });
+    if (
+      (payload.title !== undefined && !payload.title.trim()) ||
+      (payload.description !== undefined && !payload.description.trim())
+    ) {
+      toast.error("Menu dan Log Temuan tidak boleh kosong.");
+      return;
+    }
+    if (payload.kategori) {
+      payload.severity = QA_KATEGORI_SEVERITY[payload.kategori];
+      undo.severity = QA_KATEGORI_SEVERITY[undo.kategori];
+    }
+    setBusy(true);
+    await onPatch(finding, payload, `Temuan ${no} diperbarui`, undo);
+    setBusy(false);
+  };
+
+  // "Kirim ke retest" always re-sends Done so the stamp moves past a NOK retest.
+  const saveDev = async (send) => {
+    const noteChanged = checkNote !== (finding.check_note || "");
+    const payload = {};
+    // Simpan draft keeps whichever of the three statuses is picked.
+    const next = send ? "Done" : checkStatus;
+    if (send || next !== (finding.check_status || ""))
+      payload.check_status = next;
+    if (noteChanged) payload.check_note = checkNote;
+    if (!Object.keys(payload).length) {
+      toast("Tidak ada perubahan.");
+      return;
+    }
+    setBusy(true);
+    await onPatch(
+      finding,
+      payload,
+      send ? `Temuan ${no} dikirim ke retest` : "Draft tersimpan",
+    );
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
+        <SheetDescription className="text-xs text-slate-500">
+          Temuan #{no} · {finding.environment} · dibuat{" "}
+          {fmt(finding.created_at || finding.found_at)} oleh{" "}
+          {finding.reported_by_name || "—"}
+        </SheetDescription>
+        <SheetTitle className="text-lg font-semibold text-slate-900">
+          {finding.title}
+        </SheetTitle>
+        <div className="flex flex-wrap gap-1.5">
+          <Pill tone={status.tone}>● {status.label}</Pill>
+          <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
+            {finding.kategori}
+          </Pill>
+          {finding.reported_by_role && (
+            <Pill tone="gray">Role: {finding.reported_by_role}</Pill>
+          )}
+        </div>
+      </SheetHeader>
+
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <section>
+          <SectionTitle locked={!canTester}>Pengujian · Tester</SectionTitle>
+          {canTester ? (
+            <div className="space-y-3">
+              <div>
+                <label className={labelCls}>Menu</label>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  data-testid={`qa-menu-${no}`}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Log temuan</label>
+                <Textarea
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  data-testid={`qa-log-${no}`}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Kategori</label>
+                  <select
+                    className={selectCls}
+                    value={kategori}
+                    onChange={(e) => setKategori(e.target.value)}
+                    data-testid={`qa-kategori-${no}`}
+                  >
+                    {QA_KATEGORI.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Status retest</label>
+                  <select
+                    className={selectCls}
+                    value={retestStatus}
+                    onChange={(e) => setRetestStatus(e.target.value)}
+                    data-testid={`qa-retest-${no}`}
+                  >
+                    {QA_RETEST_STATUSES.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Catatan retest</label>
+                <Textarea
+                  rows={3}
+                  value={retestNote}
+                  onChange={(e) => setRetestNote(e.target.value)}
+                />
+              </div>
+              <div className="text-xs text-slate-500">
+                PIC retest: {finding.retest_by_name || "—"} ·{" "}
+                {fmt(finding.retest_at)}
+              </div>
+            </div>
+          ) : (
+            <LockedBox>
+              <ReadField label="Log temuan">{finding.description}</ReadField>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="text-xs text-slate-500">Status retest</div>
+                  <Pill
+                    tone={
+                      finding.retest_status === "OK"
+                        ? "green"
+                        : finding.retest_status === "NOK"
+                          ? "red"
+                          : "gray"
+                    }
+                  >
+                    {finding.retest_status}
+                  </Pill>
+                </div>
+                <ReadField label="PIC retest">
+                  {finding.retest_by_name
+                    ? `${finding.retest_by_name} · ${fmt(finding.retest_at)}`
+                    : ""}
+                </ReadField>
+              </div>
+              <ReadField label="Catatan retest">
+                {finding.retest_note}
+              </ReadField>
+            </LockedBox>
+          )}
+        </section>
+
+        <section>
+          <SectionTitle locked={!canDev}>
+            Tindak Lanjut · Developer
+          </SectionTitle>
+          {canDev ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Status check</label>
+                  <select
+                    className={selectCls}
+                    value={checkStatus}
+                    onChange={(e) => setCheckStatus(e.target.value)}
+                    data-testid={`qa-check-${no}`}
+                  >
+                    {QA_CHECK_STATUSES.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Developer</label>
+                  <div className="pt-2 text-sm text-slate-800">
+                    {userName || "—"} (otomatis)
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Keterangan check</label>
+                <Textarea
+                  rows={4}
+                  value={checkNote}
+                  onChange={(e) => setCheckNote(e.target.value)}
+                  data-testid={`qa-note-${no}`}
+                />
+              </div>
+            </div>
+          ) : (
+            <LockedBox>
+              <div className="grid grid-cols-2 gap-3">
+                <ReadField label="Developer">{finding.check_by_name}</ReadField>
+                <div>
+                  <div className="text-xs text-slate-500">Status check</div>
+                  {finding.check_status ? (
+                    <Pill
+                      tone={
+                        finding.check_status === "Done" ? "green" : "orange"
+                      }
+                    >
+                      ● {finding.check_status}
+                    </Pill>
+                  ) : (
+                    <span className="text-sm text-slate-500">
+                      Menunggu developer
+                    </span>
+                  )}
+                </div>
+              </div>
+              <ReadField label="Keterangan check">
+                {finding.check_note}
+              </ReadField>
+            </LockedBox>
+          )}
+        </section>
+
+        <section>
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Lampiran
+          </div>
+          <AttachmentPanel
+            findingId={finding.id}
+            canEdit={canTester}
+            actorId={actorId}
+            onChanged={onAttachmentsChanged}
+          />
+        </section>
+
+        <section>
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Riwayat
+          </div>
+          <ol className="space-y-3">
+            {timeline.map((event) => (
+              <li key={event.key} className="flex gap-3">
+                <span
+                  className={`mt-1 h-3 w-3 flex-none rounded-full border-2 bg-white ${DOT[event.tone] || DOT.blue}`}
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">
+                    {event.label}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {event.by || "—"} · {fmtDate(event.at)}
+                  </div>
+                  {event.note && (
+                    <div className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">
+                      “{event.note}”
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+
+      <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 sm:justify-between">
+        {canTester ? (
+          <Button
+            variant="outline"
+            className="text-red-600 hover:text-red-700"
+            onClick={() => onDelete(finding)}
+          >
+            <Trash size={14} /> Hapus
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        )}
+        <div className="flex gap-2">
+          {canTester ? (
+            <>
+              <Button variant="outline" onClick={onClose}>
+                Tutup
+              </Button>
+              <Button onClick={saveTester} disabled={!testerDirty || busy}>
+                Simpan perubahan
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => saveDev(false)}
+                disabled={busy}
+              >
+                Simpan draft
+              </Button>
+              <Button onClick={() => saveDev(true)} disabled={busy}>
+                Kirim ke retest →
+              </Button>
+            </>
+          )}
+        </div>
+      </SheetFooter>
+    </>
+  );
+}
+
+function NewBody({
+  newRow,
+  setNewRow,
+  newRowError,
+  onSaveNew,
+  onClose,
+  userName,
+  userRole,
+  actorId,
+  pendingFiles,
+  setPendingFiles,
+}) {
+  // Saving while an image is still being compressed would leave it behind.
+  const [attaching, setAttaching] = useState(false);
+  return (
+    <>
+      <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
+        <SheetTitle className="text-lg font-semibold text-slate-900">
+          Tambah Temuan
+        </SheetTitle>
+        <SheetDescription className="text-xs text-slate-500">
+          PIC {userName || "—"} · {userRole || "—"}
+        </SheetDescription>
+      </SheetHeader>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div>
+          <label className={labelCls}>Menu</label>
+          <Input
+            autoFocus
+            value={newRow.title}
+            onChange={(e) =>
+              setNewRow((c) => ({ ...c, title: e.target.value }))
+            }
+            placeholder="mis. Purchase Order - Form Edit"
+            data-testid="qa-draft-menu"
+          />
+        </div>
+        <div>
+          <label className={labelCls}>Log temuan</label>
+          <Textarea
+            rows={7}
+            value={newRow.description}
+            onChange={(e) =>
+              setNewRow((c) => ({ ...c, description: e.target.value }))
+            }
+            placeholder="Jelaskan langkah, hasil yang muncul dan hasil yang diharapkan"
+            data-testid="qa-draft-log"
+          />
+        </div>
+        <div>
+          <label className={labelCls}>Kategori</label>
+          <select
+            className={selectCls}
+            value={newRow.kategori}
+            onChange={(e) =>
+              setNewRow((c) => ({ ...c, kategori: e.target.value }))
+            }
+            data-testid="qa-draft-kategori"
+          >
+            {QA_KATEGORI.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </div>
+        {newRowError && (
+          <p className="text-xs text-red-600">
+            Menu dan Log Temuan wajib diisi.
+          </p>
+        )}
+        <div>
+          <label className={labelCls}>Lampiran</label>
+          <AttachmentPanel
+            canEdit
+            actorId={actorId}
+            pending={pendingFiles}
+            onPendingChange={setPendingFiles}
+            onBusyChange={setAttaching}
+          />
+        </div>
+      </div>
+      <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 sm:justify-between">
+        <Button
+          variant="outline"
+          onClick={onClose}
+          data-testid="qa-draft-cancel"
+        >
+          Batal
+        </Button>
+        <Button
+          onClick={onSaveNew}
+          disabled={attaching}
+          data-testid="qa-draft-save"
+        >
+          Simpan Temuan
+        </Button>
+      </SheetFooter>
+    </>
+  );
+}
+
+export default function FindingDrawer(props) {
+  const { mode, open, onClose, finding } = props;
+  // Remount the form whenever the saved values change, so Undo refreshes it.
+  const formKey = finding
+    ? [
+        finding.id,
+        finding.title,
+        finding.description,
+        finding.kategori,
+        finding.retest_status,
+        finding.retest_note,
+        finding.check_status,
+        finding.check_note,
+      ].join("|")
+    : "none";
+  return (
+    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 p-0 sm:max-w-[480px]"
+        data-testid="qa-drawer"
+      >
+        {mode === "new" && props.newRow ? (
+          <NewBody
+            newRow={props.newRow}
+            setNewRow={props.setNewRow}
+            newRowError={props.newRowError}
+            onSaveNew={props.onSaveNew}
+            onClose={onClose}
+            userName={props.userName}
+            userRole={props.userRole}
+            actorId={props.actorId}
+            pendingFiles={props.pendingFiles}
+            setPendingFiles={props.setPendingFiles}
+          />
+        ) : finding ? (
+          <ViewBody
+            key={formKey}
+            finding={finding}
+            no={props.no}
+            canTester={props.canTester}
+            canDev={props.canDev}
+            userName={props.userName}
+            onPatch={props.onPatch}
+            onDelete={props.onDelete}
+            actorId={props.actorId}
+            onAttachmentsChanged={props.onAttachmentsChanged}
+            onClose={onClose}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}

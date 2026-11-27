@@ -1,0 +1,155 @@
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { fetchQaFindings } from "@/lib/api";
+import { unreadCount } from "@/components/mobile/ticketSeen";
+import { Bell, House, Plus, Ticket, User } from "@phosphor-icons/react";
+import { useAuth } from "@/lib/AuthContext";
+import { QA_DEVELOPER_ROLES } from "@/lib/constants";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+
+const tab =
+  "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium";
+
+export default function MobileShell() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const canReport = !QA_DEVELOPER_ROLES.includes(user?.role);
+  const location = useLocation();
+  const [unread, setUnread] = useState(0);
+
+  // Count tickets with something new for this person. Re-checked on every page
+  // change and when the app comes back to the foreground; a failed fetch just
+  // leaves the badge as it was.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let live = true;
+    const check = () =>
+      fetchQaFindings()
+        .then((rows) => {
+          if (live) setUnread(unreadCount(rows, !canReport, user.id));
+        })
+        .catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", check);
+    };
+  }, [location.pathname, user?.id, canReport]);
+
+  return (
+    <div
+      className="mx-auto flex h-[100dvh] max-w-[480px] flex-col bg-slate-50"
+      data-testid="mobile-shell"
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Outlet />
+      </div>
+
+      <nav className="flex items-end border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+        <NavLink
+          to="/m"
+          end
+          className={({ isActive }) =>
+            `${tab} ${isActive ? "text-blue-600" : "text-slate-400"}`
+          }
+        >
+          <House size={22} weight="bold" />
+          Beranda
+        </NavLink>
+
+        <NavLink
+          to="/m/tiket"
+          className={({ isActive }) =>
+            `${tab} ${isActive ? "text-blue-600" : "text-slate-400"}`
+          }
+        >
+          <Ticket size={22} weight="bold" />
+          Tiket
+        </NavLink>
+
+        {canReport ? (
+          <div className="flex flex-1 flex-col items-center">
+            <button
+              type="button"
+              onClick={() => navigate("/m/lapor")}
+              aria-label="Lapor temuan"
+              className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg"
+            >
+              <Plus size={24} weight="bold" />
+            </button>
+            <span className="py-1 text-[11px] font-medium text-blue-600">
+              Lapor
+            </span>
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
+
+        <NavLink
+          to="/m/notifikasi"
+          className={({ isActive }) =>
+            `${tab} ${isActive ? "text-blue-600" : "text-slate-400"}`
+          }
+        >
+          <span className="relative">
+            <Bell size={22} weight="bold" />
+            {unread > 0 && (
+              <span
+                data-testid="mobile-unread-badge"
+                className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
+              >
+                {unread > 9 ? "9+" : unread}
+              </span>
+            )}
+          </span>
+          Notifikasi
+        </NavLink>
+
+        <button
+          type="button"
+          onClick={() => setAccountOpen(true)}
+          className={`${tab} text-slate-400`}
+        >
+          <User size={22} />
+          Akun
+        </button>
+      </nav>
+
+      <Sheet open={accountOpen} onOpenChange={setAccountOpen}>
+        <SheetContent side="bottom" className="rounded-t-2xl">
+          <SheetHeader className="text-left">
+            <SheetTitle>{user?.name || "Akun"}</SheetTitle>
+            <SheetDescription>{user?.role || "—"}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 space-y-2">
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => navigate("/projects")}
+            >
+              Buka versi desktop
+            </Button>
+            <Button
+              className="w-full"
+              onClick={() => {
+                logout();
+                navigate("/login");
+              }}
+            >
+              Keluar
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
