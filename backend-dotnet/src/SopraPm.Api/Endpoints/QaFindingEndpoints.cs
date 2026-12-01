@@ -95,6 +95,7 @@ public static class QaFindingEndpoints
             string? kategori,
             string? retest_status,
             string? check_status,
+            HttpContext http,
             Db db) =>
         {
             var filters = new List<string>();
@@ -117,6 +118,9 @@ public static class QaFindingEndpoints
             else if (!string.IsNullOrWhiteSpace(check_status))
                 Add("f.CheckStatus={p}", check_status);
 
+            var visible = await ProjectAccess.VisibleProjectIdsAsync(db, http.CurrentUser());
+            if (visible is not null) filters.Add(ProjectAccess.InClause("f.ProjectId", visible));
+
             await RequireBaseSchemaAsync(db);
             var where = filters.Count == 0 ? "" : $" WHERE {string.Join(" AND ", filters)}";
             var hasKategori = await HasKategoriSchemaAsync(db);
@@ -136,13 +140,17 @@ public static class QaFindingEndpoints
             return rows.Select(r => r.ToDto()).ToList();
         });
 
-        api.MapGet("/qa-findings/{findingId:int}", async (int findingId, Db db) =>
-            (await FetchFindingAsync(db, findingId)).ToDto());
+        api.MapGet("/qa-findings/{findingId:int}", async (int findingId, HttpContext http, Db db) =>
+        {
+            await ProjectAccess.RequireFindingAsync(db, http.CurrentUser(), findingId);
+            return (await FetchFindingAsync(db, findingId)).ToDto();
+        });
 
         api.MapPost("/qa-findings", async (QaFindingCreate data, HttpContext http, Db db) =>
         {
             await RequireBaseSchemaAsync(db);
             await RequireKategoriSchemaAsync(db);
+            await ProjectAccess.RequireTesterAsync(db, http.CurrentUser(), data.ProjectId);
             ValidateValues(data.Environment, data.Severity, data.Priority, data.Status);
             if (!KategoriPengali.TryGetValue(data.Kategori, out var pengali))
                 throw ApiException.BadRequest("Kategori is invalid.");
@@ -191,13 +199,22 @@ public static class QaFindingEndpoints
         });
 
         api.MapPatch("/qa-findings/{findingId:int}", async (
-            int findingId, JsonObject body, HttpContext http, Db db) =>
+            int findingId, JsonObject body, HttpContext http, Db db, QaWebhookNotifier notifier) =>
         {
             var actor = http.CurrentUser();
             var existing = await FetchFindingAsync(db, findingId);
             var projectId = existing.ProjectId;
+            // check_status/check_note milik developer, field lain milik tester.
+            await ProjectAccess.RequireProjectAsync(db, actor, projectId);
+            if (body.Any(f => f.Key is "check_status" or "check_note"))
+                await ProjectAccess.RequireDevAsync(db, actor, projectId);
+            if (body.Any(f => f.Key is not ("check_status" or "check_note")))
+                await ProjectAccess.RequireTesterAsync(db, actor, projectId);
+
             var controllerId = ReadInt(body, "qa_controller_id") ?? existing.QaControllerId;
-            await ValidateProjectControllerAsync(db, projectId, controllerId);
+            // Hanya dicek saat controller diganti, agar temuan lama tetap bisa diubah.
+            if (controllerId != existing.QaControllerId)
+                await ValidateProjectControllerAsync(db, projectId, controllerId);
 
             if (body.TryGetPropertyValue("environment", out var environmentNode)
                 && environmentNode?.GetValue<string>() is string environment
@@ -376,11 +393,14 @@ public static class QaFindingEndpoints
                 if (affected == 0) throw ApiException.NotFound("QA finding not found");
             }
 
-            return (await FetchFindingAsync(db, findingId)).ToDto();
+            var updated = await FetchFindingAsync(db, findingId);
+            if (checkStatus is not null) notifier.NotifyFindingChecked(updated);
+            return updated.ToDto();
         });
 
-        api.MapDelete("/qa-findings/{findingId:int}", async (int findingId, Db db) =>
+        api.MapDelete("/qa-findings/{findingId:int}", async (int findingId, HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireFindingAsync(db, http.CurrentUser(), findingId, tester: true);
             var affected = await db.ExecuteAsync(
                 "DELETE FROM dbo.QaFindings WHERE Id=@p0", SqlParams.Positional(findingId));
             if (affected == 0) throw ApiException.NotFound("QA finding not found");

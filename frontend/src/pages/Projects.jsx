@@ -9,11 +9,7 @@ import {
   updateProject,
   deleteProject,
 } from "@/lib/api";
-import {
-  SYSTEMS,
-  PROJECT_STATUSES,
-  PROJECT_COLORS,
-} from "@/lib/constants";
+import { SYSTEMS, PROJECT_STATUSES, PROJECT_COLORS } from "@/lib/constants";
 import { SystemBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +36,7 @@ import {
   Stack,
   ArrowRight,
 } from "@phosphor-icons/react";
+import { useAuth } from "@/lib/AuthContext";
 
 const emptyProject = {
   name: "",
@@ -50,7 +47,14 @@ const emptyProject = {
   color: "#0033CC",
   status: "Active",
   qa_controller_ids: [],
+  member_ids: [],
 };
+
+const TEAM_GROUPS = [
+  { role: "UI/UX", label: "UI/UX" },
+  { role: "AI Engineer", label: "AI Engineer" },
+  { role: "Backend Dev", label: "Developer" },
+];
 
 const STATUS_COLOR = {
   Active: { bg: "#DBEAFE", text: "#1E40AF", dot: "#0033CC" },
@@ -58,9 +62,10 @@ const STATUS_COLOR = {
   Completed: { bg: "#D1FAE5", text: "#065F46", dot: "#059669" },
   Archived: { bg: "#F1F5F9", text: "#475569", dot: "#64748B" },
 };
-
 export default function Projects() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canManagerProject = user?.role === "Super Admin";
   const [projects, setProjects] = useState([]);
   const [items, setItems] = useState([]);
   const [team, setTeam] = useState([]);
@@ -125,22 +130,39 @@ export default function Projects() {
       system: p.system || "",
       owner_id: p.owner_id || "",
       qa_controller_ids: p.qa_controller_ids || [],
+      member_ids: p.member_ids || [],
     });
     setOpen(true);
   };
   const save = async () => {
-    if (!form.qa_controller_ids?.length) {
+    // hanya kirim controller yang role-nya masih QA
+    const controllerIds = (form.qa_controller_ids || [])
+      .map(Number)
+      .filter((id) =>
+        team.some((m) => m.id === id && m.role?.toLowerCase() === "qa"),
+      );
+    if (!controllerIds.length) {
       toast.error("Assign at least one QA controller before saving.");
       return;
     }
     try {
+      // videos tidak diedit di form ini, jadi tidak dikirim
+      const { videos, ...rest } = form;
       const payload = {
-        ...form,
+        ...rest,
         code: form.code || null,
         description: form.description || null,
         system: form.system || null,
         owner_id: form.owner_id || null,
-        qa_controller_ids: form.qa_controller_ids.map(Number),
+        qa_controller_ids: controllerIds,
+        member_ids: canManagerProject
+          ? (form.member_ids || []).filter((id) =>
+              team.some(
+                (m) =>
+                  m.id === id && TEAM_GROUPS.some((g) => g.role === m.role),
+              ),
+            )
+          : undefined,
       };
       if (editing) {
         await updateProject(editing.id, payload);
@@ -152,7 +174,7 @@ export default function Projects() {
       setOpen(false);
       load();
     } catch (e) {
-      toast.error("Save failed");
+      toast.error(e?.response?.data?.detail || "Save failed");
     }
   };
   const del = async (p) => {
@@ -187,7 +209,12 @@ export default function Projects() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {projects.map((p) => {
-          const s = stats[p.id] || { items: 0, total_sp: 0, done_sp: 0, phases: new Set() };
+          const s = stats[p.id] || {
+            items: 0,
+            total_sp: 0,
+            done_sp: 0,
+            phases: new Set(),
+          };
           const sc = STATUS_COLOR[p.status] || STATUS_COLOR.Active;
           const pct =
             s.total_sp > 0 ? Math.round((s.done_sp / s.total_sp) * 100) : 0;
@@ -215,7 +242,8 @@ export default function Projects() {
                         {p.name}
                       </div>
                       <div className="text-[10px] font-mono uppercase tracking-widest text-slate-500 mt-0.5">
-                        {p.code || "—"} · {teamMap[p.owner_id]?.name || "No owner"}
+                        {p.code || "—"} ·{" "}
+                        {teamMap[p.owner_id]?.name || "No owner"}
                       </div>
                     </div>
                   </div>
@@ -248,11 +276,13 @@ export default function Projects() {
                     {p.status}
                   </span>
                   {p.system && <SystemBadge system={p.system} />}
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    p.qa_controller_ids?.length
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-red-50 text-red-700"
-                  }`}>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      p.qa_controller_ids?.length
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-red-50 text-red-700"
+                    }`}
+                  >
                     QA {p.qa_controller_ids?.length || 0}
                   </span>
                 </div>
@@ -306,7 +336,10 @@ export default function Projects() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-hidden p-0" data-testid="project-dialog">
+        <DialogContent
+          className="max-h-[92vh] max-w-2xl overflow-hidden p-0"
+          data-testid="project-dialog"
+        >
           <DialogHeader className="border-b border-slate-200 px-5 py-4">
             <DialogTitle className="font-display font-black tracking-tight">
               {editing ? `Edit ${editing.name}` : "New Project"}
@@ -360,7 +393,9 @@ export default function Projects() {
                     {team
                       .filter((member) => member.role?.toLowerCase() === "qa")
                       .map((member) => {
-                        const checked = form.qa_controller_ids?.includes(member.id);
+                        const checked = form.qa_controller_ids?.includes(
+                          member.id,
+                        );
                         return (
                           <label
                             key={member.id}
@@ -377,7 +412,10 @@ export default function Projects() {
                                 setForm((current) => ({
                                   ...current,
                                   qa_controller_ids: event.target.checked
-                                    ? [...(current.qa_controller_ids || []), member.id]
+                                    ? [
+                                        ...(current.qa_controller_ids || []),
+                                        member.id,
+                                      ]
                                     : (current.qa_controller_ids || []).filter(
                                         (id) => id !== member.id,
                                       ),
@@ -386,7 +424,9 @@ export default function Projects() {
                               className="h-4 w-4 accent-blue-600"
                             />
                             <span>
-                              <span className="block font-semibold">{member.name}</span>
+                              <span className="block font-semibold">
+                                {member.name}
+                              </span>
                               <span className="block text-[10px] text-slate-500">
                                 Project QA controller
                               </span>
@@ -395,14 +435,74 @@ export default function Projects() {
                         );
                       })}
                   </div>
-                  {!team.some((member) => member.role?.toLowerCase() === "qa") && (
+                  {!team.some(
+                    (member) => member.role?.toLowerCase() === "qa",
+                  ) && (
                     <p className="text-sm text-red-600">
-                      Add a team member with the QA role before creating a project.
+                      Add a team member with the QA role before creating a
+                      project.
                     </p>
                   )}
                 </div>
               </Field>
             </div>
+
+            {canManagerProject &&
+              TEAM_GROUPS.map((group) => {
+                const members = team.filter((m) => m.role === group.role);
+                return (
+                  <div key={group.role} className=" sm:col-span-2">
+                    <Field label={group.label}>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {members.map((member) => {
+                            const checked = form.member_ids?.includes(
+                              member.id,
+                            );
+                            return (
+                              <label
+                                key={member.id}
+                                className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                                  checked
+                                    ? "border-blue-200 bg-blue-50 text-blue-900"
+                                    : "border-slate-200 bg-white text-slate-700"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={!!checked}
+                                  onChange={(event) =>
+                                    setForm((current) => ({
+                                      ...current,
+                                      member_ids: event.target.checked
+                                        ? [
+                                            ...(current.member_ids || []),
+                                            member.id,
+                                          ]
+                                        : (current.member_ids || []).filter(
+                                            (id) => id !== member.id,
+                                          ),
+                                    }))
+                                  }
+                                  className="h-4 w-4 accent-blue-600"
+                                />
+                                <span className="font-semibold">
+                                  {member.name}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        {!members.length && (
+                          <p className="text-sm text-slate-500">
+                            Belum ada anggota dengan role {group.role}.
+                          </p>
+                        )}
+                      </div>
+                    </Field>
+                  </div>
+                );
+              })}
             <Field label="System (default tag)">
               <Select
                 value={form.system || "_none"}

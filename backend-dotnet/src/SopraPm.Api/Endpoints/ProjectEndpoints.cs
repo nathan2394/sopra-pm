@@ -1,4 +1,5 @@
 using Dapper;
+using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
 using SopraPm.Api.Http;
 using SopraPm.Api.Models;
@@ -28,10 +29,13 @@ public static class ProjectEndpoints
             }).ToList();
         });
 
-        api.MapPost("/projects", async (ProjectCreate data, Db db) =>
+        api.MapPost("/projects", async (ProjectCreate data, HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireProjectManagerAsync(db, http.CurrentUser());
             await RequireQaSchemaAsync(db);
             var controllers = await ValidateQaControllersAsync(db, data.QaControllerIds);
+            var members = await ValidateMembersAsync(db, data.MemberIds);
+
             var newId = await db.TransactionAsync(async (conn, transaction) =>
             {
                 var id = await conn.ExecuteScalarAsync<int?>(
@@ -46,6 +50,13 @@ public static class ProjectEndpoints
 
                 if (id is null) throw new InvalidOperationException("Project insert did not return an id");
                 await ReplaceQaControllersAsync(conn, transaction, id.Value, controllers);
+
+                if (members.Count > 0)
+                    await conn.ExecuteAsync(
+                        "UPDATE dbo.Projects SET MemberIds=@p0 WHERE Id=@p1",
+                        SqlParams.Positional(CsvJoin(members.Select(i => i.ToString())), id.Value),
+                        transaction);
+
                 await conn.ExecuteAsync(
                     """
                     INSERT INTO dbo.QaProjectPeriods
@@ -63,9 +74,16 @@ public static class ProjectEndpoints
         api.MapGet("/projects/{projectId:int}", async (int projectId, Db db) =>
             await FetchProjectDtoAsync(db, projectId));
 
-        api.MapPatch("/projects/{projectId:int}", async (int projectId, ProjectUpdate data, Db db) =>
+        api.MapPatch("/projects/{projectId:int}", async (
+            int projectId, ProjectUpdate data, HttpContext http, Db db) =>
         {
-            await FetchProjectAsync(db, projectId);
+            var current = await FetchProjectDtoAsync(db, projectId);
+            var membersChanged = Differs(data.MemberIds, current.MemberIds);
+            if (membersChanged || Differs(data.QaControllerIds, current.QaControllerIds))
+                await ProjectAccess.RequireProjectManagerAsync(db, http.CurrentUser());
+            List<int>? members = membersChanged
+                ? await ValidateMembersAsync(db, data.MemberIds!)
+                : null;
             List<int>? controllers = data.QaControllerIds is null
                 ? null
                 : await ValidateQaControllersAsync(db, data.QaControllerIds);
@@ -95,6 +113,12 @@ public static class ProjectEndpoints
                     values.Add(ProjectVideos.Serialize(data.Videos));
                 }
 
+                if (members is not null)
+                {
+                    fields.Add($"MemberIds={SqlParams.Name(values.Count)}");
+                    values.Add(CsvJoin(members.Select(i => i.ToString())));
+                }
+
                 if (fields.Count > 0)
                 {
                     values.Add(projectId);
@@ -113,8 +137,10 @@ public static class ProjectEndpoints
             return await FetchProjectDtoAsync(db, projectId);
         });
 
-        api.MapDelete("/projects/{projectId:int}", async (int projectId, Db db) =>
+        api.MapDelete("/projects/{projectId:int}", async (int projectId,HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireSuperAdminAsync(db, http.CurrentUser());
+
             var affected = await db.TransactionAsync(async (conn, transaction) =>
             {
                 await conn.ExecuteAsync(
@@ -197,13 +223,34 @@ public static class ProjectEndpoints
 
         var rows = await db.FetchAllAsync<TeamMemberRow>(
             $"SELECT * FROM dbo.TeamMembers WHERE Id IN ({string.Join(",", ids.Select((_, i) => $"@p{i}"))})",
-            SqlParams.Positional(ids));
+            SqlParams.Positional(ids.Cast<object?>()));
         if (rows.Count != ids.Count)
             throw ApiException.BadRequest("One or more QA controllers do not exist.");
         if (rows.Any(r => !string.Equals(r.Role, "QA", StringComparison.OrdinalIgnoreCase)))
             throw ApiException.BadRequest("QA controllers must be team members with the QA role.");
         return ids;
     }
+
+    private static async Task<List<int>> ValidateMembersAsync(Db db, IEnumerable<int> requested)
+    {
+        var ids = requested.Distinct().OrderBy(i => i).ToList();
+        if (ids.Count == 0) return ids;
+        if (!await ProjectAccess.HasSchemaAsync(db))
+            throw ApiException.ServiceUnavailable(
+                "Run database migration 020_project_member_ids.sql first.");
+
+        var rows = await db.FetchAllAsync<TeamMemberRow>(
+            $"SELECT * FROM dbo.TeamMembers WHERE Id IN ({string.Join(",", ids.Select((_, i) => $"@p{i}"))})",
+            SqlParams.Positional(ids.Cast<object?>()));
+        if (rows.Count != ids.Count)
+            throw ApiException.BadRequest("One or more project members do not exist.");
+        if (rows.Any(r => !ProjectAccess.MemberRoles.Contains(r.Role, StringComparer.OrdinalIgnoreCase)))
+            throw ApiException.BadRequest("Project members must be Backend Dev, AI Engineer, or UI/UX.");
+        return ids;
+    }
+
+    private static bool Differs(IEnumerable<int>? next, List<int> current) =>
+        next is not null && !next.ToHashSet().SetEquals(current);
 
     private static async Task ReplaceQaControllersAsync(
         Microsoft.Data.SqlClient.SqlConnection conn,

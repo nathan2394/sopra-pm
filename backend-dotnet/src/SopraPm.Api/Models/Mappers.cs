@@ -47,6 +47,7 @@ public static class Mappers
         StartDate = IsoDate(r.StartDate),
         TargetDate = IsoDate(r.TargetDate),
         Videos = ProjectVideos.Parse(r.Videos),
+        MemberIds = CsvSplit(r.MemberIds).Select(x => int.Parse(x)).ToList(),
         CreatedAt = Iso(r.CreatedAt),
     };
 

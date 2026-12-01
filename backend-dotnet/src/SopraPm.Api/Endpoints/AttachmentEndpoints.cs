@@ -1,6 +1,7 @@
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
+using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
 using SopraPm.Api.Http;
 using SopraPm.Api.Models;
@@ -103,9 +104,11 @@ public static class AttachmentEndpoints
         // The same four routes for a QA temuan's lampiran, over
         // dbo.QaFindingAttachments. The validation, naming and size cap below are
         // shared; AttachmentDto.ItemId carries the finding id for these.
-        api.MapGet("/qa-findings/{findingId:int}/attachments", async (int findingId, Db db) =>
+        api.MapGet("/qa-findings/{findingId:int}/attachments", async (
+            int findingId, HttpContext http, Db db) =>
         {
             await RequireAttachmentSchemaAsync(db);
+            await ProjectAccess.RequireFindingAsync(db, http.CurrentUser(), findingId);
             var rows = await db.FetchAllAsync<AttachmentMetaRow>(
                 """
                 SELECT Id, FindingId AS ItemId, [Name], ContentType, [Size], CreatedBy, CreatedAt
@@ -121,6 +124,7 @@ public static class AttachmentEndpoints
             int findingId,
             [FromQuery(Name = "actor_id")] int? actorId,
             HttpRequest request,
+            HttpContext http,
             Db db) =>
         {
             await RequireAttachmentSchemaAsync(db);
@@ -133,6 +137,7 @@ public static class AttachmentEndpoints
             var exists = await db.FetchOneAsync<int?>(
                 "SELECT Id FROM dbo.QaFindings WHERE Id=@p0", SqlParams.Positional(findingId));
             if (exists is null) throw ApiException.NotFound("Temuan not found");
+            await ProjectAccess.RequireFindingAsync(db, http.CurrentUser(), findingId, tester: true);
 
             var saved = new List<AttachmentDto>();
             foreach (var file in form.Files)
@@ -172,9 +177,11 @@ public static class AttachmentEndpoints
             return saved;
         });
 
-        api.MapGet("/qa-attachments/{attachmentId:int}", async (int attachmentId, Db db) =>
+        api.MapGet("/qa-attachments/{attachmentId:int}", async (
+            int attachmentId, HttpContext http, Db db) =>
         {
             await RequireAttachmentSchemaAsync(db);
+            await ProjectAccess.RequireAttachmentAsync(db, http.CurrentUser(), attachmentId);
             await using var conn = new SqlConnection(db.ConnectionString);
             var row = await conn.QueryFirstOrDefaultAsync<AttachmentFileRow>(
                 "SELECT [Name], ContentType, [Data] FROM dbo.QaFindingAttachments WHERE Id=@p0",
@@ -184,9 +191,11 @@ public static class AttachmentEndpoints
             return Results.File(row.Data, row.ContentType ?? "application/octet-stream");
         });
 
-        api.MapDelete("/qa-attachments/{attachmentId:int}", async (int attachmentId, Db db) =>
+        api.MapDelete("/qa-attachments/{attachmentId:int}", async (
+            int attachmentId, HttpContext http, Db db) =>
         {
             await RequireAttachmentSchemaAsync(db);
+            await ProjectAccess.RequireAttachmentAsync(db, http.CurrentUser(), attachmentId, tester: true);
             var affected = await db.ExecuteAsync(
                 "DELETE FROM dbo.QaFindingAttachments WHERE Id=@p0",
                 SqlParams.Positional(attachmentId));

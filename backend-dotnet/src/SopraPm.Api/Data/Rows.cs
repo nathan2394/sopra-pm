@@ -45,6 +45,7 @@ public sealed class ProjectRow
     public DateTime? TargetDate { get; init; }
     /// <summary>JSON array of {url, title}; see ProjectVideos.</summary>
     public string? Videos { get; init; }
+    public string? MemberIds {get; set;}
     public DateTime? CreatedAt { get; init; }
 }
 

@@ -24,6 +24,9 @@ public sealed class ApiException : Exception
     public static ApiException BadRequest(string detail) => new((int)HttpStatusCode.BadRequest, detail);
     public static ApiException ServiceUnavailable(string detail) =>
         new((int)HttpStatusCode.ServiceUnavailable, detail);
+    
+    public static ApiException Forbidden(string detail) => new((int)HttpStatusCode.Forbidden, detail);
+     
 
     public static ApiException Unauthorized(string detail) =>
         new((int)HttpStatusCode.Unauthorized, detail)

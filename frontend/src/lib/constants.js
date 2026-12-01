@@ -52,6 +52,7 @@ const DONE_SPELLINGS = new Set(["complete", "completed", "done", "closed", "sele
 export const taskStatus = (s) =>
   DONE_SPELLINGS.has(String(s || "").trim().toLowerCase()) ? "Complete" : "Incomplete";
 export const ROLES = [
+  "Super Admin",
   "Backend Dev",
   "QA",
   "Product Manager",

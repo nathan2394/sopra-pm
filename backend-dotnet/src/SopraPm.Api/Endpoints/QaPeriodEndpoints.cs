@@ -1,3 +1,4 @@
+using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
 using SopraPm.Api.Http;
 using SopraPm.Api.Models;
@@ -27,20 +28,25 @@ public static class QaPeriodEndpoints
 
     public static RouteGroupBuilder MapQaPeriodEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/qa-periods", async (int? project_id, Db db) =>
+        api.MapGet("/qa-periods", async (int? project_id, HttpContext http, Db db) =>
         {
             await RequireSchemaAsync(db);
-            var where = project_id.HasValue ? " WHERE qp.ProjectId=@p0" : "";
+            var filters = new List<string>();
+            if (project_id.HasValue) filters.Add("qp.ProjectId=@p0");
+            var visible = await ProjectAccess.VisibleProjectIdsAsync(db, http.CurrentUser());
+            if (visible is not null) filters.Add(ProjectAccess.InClause("qp.ProjectId", visible));
+            var where = filters.Count == 0 ? "" : $" WHERE {string.Join(" AND ", filters)}";
             var rows = await db.FetchAllAsync<QaPeriodRow>(
                 $"SELECT {Columns}{where} ORDER BY p.Name, qp.[Environment], qp.StartDate DESC",
                 project_id.HasValue ? SqlParams.Positional(project_id.Value) : null);
             return rows.Select(r => r.ToDto()).ToList();
         });
 
-        api.MapPost("/qa-periods", async (QaPeriodCreate data, Db db) =>
+        api.MapPost("/qa-periods", async (QaPeriodCreate data, HttpContext http, Db db) =>
         {
             await RequireSchemaAsync(db);
             await ProjectEndpoints.FetchProjectDtoAsync(db, data.ProjectId);
+            await ProjectAccess.RequireTesterAsync(db, http.CurrentUser(), data.ProjectId);
             if (data.Environment is "Testing")
             {
                 if (string.IsNullOrWhiteSpace(data.EndDate))
@@ -76,9 +82,10 @@ public static class QaPeriodEndpoints
             return (await FetchPeriodAsync(db, id)).ToDto();
         });
 
-        api.MapPost("/qa-periods/{periodId:int}/close", async (int periodId, Db db) =>
+        api.MapPost("/qa-periods/{periodId:int}/close", async (int periodId, HttpContext http, Db db) =>
         {
             var period = await FetchPeriodAsync(db, periodId);
+            await ProjectAccess.RequireTesterAsync(db, http.CurrentUser(), period.ProjectId);
             if (period.Environment == "Production")
                 throw ApiException.BadRequest("The production lifetime period cannot be closed.");
             var affected = await db.ExecuteAsync(

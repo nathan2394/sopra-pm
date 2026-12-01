@@ -1,3 +1,4 @@
+using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
 using SopraPm.Api.Http;
 using SopraPm.Api.Models;
@@ -15,8 +16,9 @@ public static class TeamEndpoints
             return rows.Select(r => r.ToDto()).ToList();
         });
 
-        api.MapPost("/team", async (TeamMemberCreate data, Db db) =>
+        api.MapPost("/team", async (TeamMemberCreate data, HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireSuperAdminAsync(db, http.CurrentUser());
             var newId = await db.InsertReturningIdAsync(
                 """
                 INSERT INTO dbo.TeamMembers (Name, Role, Email, Areas, Rules, CapacitySp, AvatarColor)
@@ -32,8 +34,10 @@ public static class TeamEndpoints
         api.MapGet("/team/{memberId:int}", async (int memberId, Db db) =>
             (await FetchMemberAsync(db, memberId)).ToDto());
 
-        api.MapPatch("/team/{memberId:int}", async (int memberId, TeamMemberUpdate data, Db db) =>
+        api.MapPatch("/team/{memberId:int}", async (
+            int memberId, TeamMemberUpdate data, HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireSuperAdminAsync(db, http.CurrentUser());
             var fields = new List<string>();
             var values = new List<object?>();
 
@@ -70,11 +74,28 @@ public static class TeamEndpoints
             return (await FetchMemberAsync(db, memberId)).ToDto();
         });
 
-        api.MapDelete("/team/{memberId:int}", async (int memberId, Db db) =>
+        api.MapDelete("/team/{memberId:int}", async (int memberId, HttpContext http, Db db) =>
         {
+            await ProjectAccess.RequireSuperAdminAsync(db, http.CurrentUser());
             var affected = await db.ExecuteAsync(
                 "DELETE FROM dbo.TeamMembers WHERE Id=@p0", SqlParams.Positional(memberId));
             if (affected == 0) throw ApiException.NotFound("Team member not found");
+
+            // Buang Id anggota yang dihapus dari semua proyek.
+            if (await ProjectAccess.HasSchemaAsync(db))
+            {
+                var projects = await db.FetchAllAsync<ProjectRow>(
+                    "SELECT Id, MemberIds FROM dbo.Projects WHERE MemberIds IS NOT NULL");
+                foreach (var project in projects)
+                {
+                    var ids = CsvSplit(project.MemberIds);
+                    if (ids.Remove(memberId.ToString()))
+                        await db.ExecuteAsync(
+                            "UPDATE dbo.Projects SET MemberIds=@p0 WHERE Id=@p1",
+                            SqlParams.Positional(CsvJoin(ids), project.Id));
+                }
+            }
+
             return Results.Ok(new { ok = true });
         });
 

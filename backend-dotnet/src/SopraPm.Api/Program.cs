@@ -41,6 +41,9 @@ builder.Services.AddSingleton(sp =>
     new Db(Db.BuildConnectionString(sp.GetRequiredService<IConfiguration>())));
 builder.Services.AddSingleton<AuthService>();
 
+// tambahan
+builder.Services.AddHttpClient<QaWebhookNotifier>(c => c.Timeout = TimeSpan.FromSeconds(5));
+
 builder.Services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
 {
     var origins = (builder.Configuration["CORS_ORIGINS"] ?? "*")

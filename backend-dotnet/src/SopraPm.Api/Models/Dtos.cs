@@ -101,6 +101,7 @@ public sealed class ProjectDto
     public string Color { get; set; } = "#0033CC";
     public string Status { get; set; } = "Active";
     public List<int> QaControllerIds { get; set; } = new();
+    public List<int> MemberIds { get; set; } = new();
     public string? StartDate { get; set; }
     public string? TargetDate { get; set; }
     /// <summary>YouTube links for this project, ready to embed.</summary>
@@ -118,6 +119,7 @@ public sealed class ProjectCreate
     public string Color { get; set; } = "#0033CC";
     public string Status { get; set; } = "Active";
     public List<int> QaControllerIds { get; set; } = new();
+    public List<int> MemberIds { get; set; } = new();
 }
 
 public sealed class ProjectUpdate
@@ -132,6 +134,7 @@ public sealed class ProjectUpdate
     public string? Color { get; set; }
     public string? Status { get; set; }
     public List<int>? QaControllerIds { get; set; }
+    public List<int>? MemberIds {get; set;}
 }
 
 public sealed class QaFindingDto
