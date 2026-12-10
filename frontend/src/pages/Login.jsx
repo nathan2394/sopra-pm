@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useLocation, Navigate } from "react-router-dom";
+import { useNavigate, useLocation, Navigate, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -152,7 +152,14 @@ export default function Login() {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-slate-400">
+          <p className="mt-6 text-center text-xs text-slate-500">
+            Pelapor eksternal?{" "}
+            <Link to="/register" className="text-blue-600 hover:underline">
+              Daftar di sini
+            </Link>
+          </p>
+
+          <p className="mt-2 text-center text-xs text-slate-400">
             Accounts are provisioned by an admin. Contact your PM lead if you
             don't have credentials.
           </p>

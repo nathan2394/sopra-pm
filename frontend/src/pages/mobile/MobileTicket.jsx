@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { CaretLeft, Check } from "@phosphor-icons/react";
 import { fetchQaFindings, updateQaFinding } from "@/lib/api";
 import {
-  QA_DEVELOPER_ROLES,
+  qaCanDev,
+  qaCanRetest,
   QA_KATEGORI_TONE,
   QA_TONE,
 } from "@/lib/constants";
@@ -34,7 +35,8 @@ export default function MobileTicket() {
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const canRetest = !QA_DEVELOPER_ROLES.includes(user?.role);
+  const canRetest = qaCanRetest(user?.role);
+  const isDev = qaCanDev(user?.role);
 
   const load = async () => {
     try {
@@ -54,7 +56,7 @@ export default function MobileTicket() {
 
   // Opening a ticket is what clears its "Baru" marker.
   useEffect(() => {
-    if (f && user?.id) markSeen(user.id, f, !canRetest);
+    if (f && user?.id) markSeen(user.id, f, isDev);
   }, [f?.id, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const retest = async (value, note) => {
@@ -111,12 +113,16 @@ export default function MobileTicket() {
         >
           <CaretLeft size={22} />
         </button>
-        <h1 className="text-base font-bold text-slate-900">Tiket {f.bug_ref}</h1>
+        <h1 className="text-base font-bold text-slate-900">
+          Tiket {f.bug_ref}
+        </h1>
       </header>
 
       <div className="flex-1 space-y-4 px-4 py-4">
         <div>
-          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.pill}`}>
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.pill}`}
+          >
             ● {status.label}
           </span>
           <h2 className="mt-2 text-xl font-bold text-slate-900">{f.title}</h2>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchQaFindings } from "@/lib/api";
-import { QA_DEVELOPER_ROLES } from "@/lib/constants";
+import { qaCanDev } from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { timeAgo } from "@/components/mobile/ticketUi";
 import {
@@ -14,7 +14,7 @@ import {
 export default function MobileNotifications() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const isDev = QA_DEVELOPER_ROLES.includes(user?.role);
+  const isDev = qaCanDev(user?.role);
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

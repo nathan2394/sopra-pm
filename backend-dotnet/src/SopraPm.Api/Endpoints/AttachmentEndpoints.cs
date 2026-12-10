@@ -232,7 +232,7 @@ public static class AttachmentEndpoints
     /// Mirrors the guards the QA endpoints use, so a missing migration reads as a
     /// 503 naming the file to run rather than a SQL error.
     /// </summary>
-    private static async Task RequireAttachmentSchemaAsync(Db db)
+    internal static async Task RequireAttachmentSchemaAsync(Db db)
     {
         var ready = await db.FetchOneAsync<int>(
             """
@@ -248,7 +248,7 @@ public static class AttachmentEndpoints
     /// Decides the stored type from the bytes, not the browser's claim. A pasted
     /// screenshot arrives with a generic name and sometimes no usable type at all.
     /// </summary>
-    private static string ResolveContentType(IFormFile file, byte[] bytes)
+    internal static string ResolveContentType(IFormFile file, byte[] bytes)
     {
         foreach (var pair in AllowedTypes)
         {
@@ -267,7 +267,7 @@ public static class AttachmentEndpoints
     }
 
     /// <summary>Pasted images arrive as "blob" or "image.png"; give them something readable.</summary>
-    private static string BuildName(IFormFile file, string contentType)
+    internal static string BuildName(IFormFile file, string contentType)
     {
         var raw = Path.GetFileName(file.FileName ?? "");
         if (!string.IsNullOrWhiteSpace(raw) && raw != "blob" && Path.HasExtension(raw))

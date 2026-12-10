@@ -25,7 +25,13 @@ const SERIES = {
 // matter which projects are on screen. Reference categorical theme, validated
 // on the adjacent pairlist: worst CVD ΔE 9.1, normal-vision 19.6. Three slots
 // sit under 3:1 on white, so every segment ships a visible count label.
-const ROLE_ORDER = ["Backend Dev", "AI Engineer", "QA", "UI/UX", "Product Manager"];
+const ROLE_ORDER = [
+  "Backend Dev",
+  "AI Engineer",
+  "QA",
+  "UI/UX",
+  "Product Manager",
+];
 const ROLE_COLORS = {
   "Backend Dev": "#2a78d6",
   "AI Engineer": "#eb6834",
@@ -53,7 +59,10 @@ const longDate = (s) =>
   });
 
 const shortDate = (s) =>
-  new Date(`${s}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  new Date(`${s}T00:00:00`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
 
 export default function WeeklyReportView({
   from,
@@ -94,7 +103,9 @@ export default function WeeklyReportView({
   const shipped = useMemo(() => data?.shipped_items || [], [data]);
 
   const stats = useMemo(() => {
-    const complete = tasks.filter((t) => taskStatus(t.status) === "Complete").length;
+    const complete = tasks.filter(
+      (t) => taskStatus(t.status) === "Complete",
+    ).length;
     return {
       projects: new Set(tasks.map((t) => t.project_id ?? "none")).size,
       tasks: tasks.length,
@@ -109,11 +120,14 @@ export default function WeeklyReportView({
   const group = (dim) => {
     const map = new Map();
     tasks.forEach((t) => {
-      const key = dim === "project" ? t.project_id ?? "none" : t.assignee_id;
+      const key = dim === "project" ? (t.project_id ?? "none") : t.assignee_id;
       if (!map.has(key)) {
         map.set(key, {
           key,
-          label: dim === "project" ? t.project_name : t.assignee_name || "Unassigned",
+          label:
+            dim === "project"
+              ? t.project_name
+              : t.assignee_name || "Unassigned",
           tag: dim === "project" ? t.project_code : t.assignee_role,
           color: dim === "project" ? t.project_color : t.assignee_color,
           tasks: [],
@@ -123,7 +137,9 @@ export default function WeeklyReportView({
     });
     return [...map.values()]
       .map((g) => {
-        const complete = g.tasks.filter((t) => taskStatus(t.status) === "Complete").length;
+        const complete = g.tasks.filter(
+          (t) => taskStatus(t.status) === "Complete",
+        ).length;
         return {
           ...g,
           complete,
@@ -228,15 +244,24 @@ export default function WeeklyReportView({
 
     return [...map.values()]
       .map((m) => {
-        const projects = [...m.projects.values()].sort((a, b) => b.tasks - a.tasks);
-        return { ...m, projects, total: projects.length, taskCount: projects.reduce((a, b) => a + b.tasks, 0) };
+        const projects = [...m.projects.values()].sort(
+          (a, b) => b.tasks - a.tasks,
+        );
+        return {
+          ...m,
+          projects,
+          total: projects.length,
+          taskCount: projects.reduce((a, b) => a + b.tasks, 0),
+        };
       })
       .sort((a, b) => b.total - a.total || b.taskCount - a.taskCount);
   }, [tasks]);
 
   // Videos belong to a project drill-down, not a member one.
   const drillVideos =
-    selected?.dim === "project" ? projectVideos.get(Number(selected.key)) || [] : [];
+    selected?.dim === "project"
+      ? projectVideos.get(Number(selected.key)) || []
+      : [];
 
   const blockers = tasks.filter((t) => t.blocker);
 
@@ -282,7 +307,9 @@ export default function WeeklyReportView({
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
         <div className="text-3xl mb-2">🔒</div>
-        <h1 className="text-lg font-extrabold text-slate-900">Report unavailable</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">
+          Report unavailable
+        </h1>
         <p className="text-sm text-slate-500 mt-1">{error}</p>
       </div>
     );
@@ -352,7 +379,10 @@ export default function WeeklyReportView({
       ) : (
         <>
           {/* 1. Headline numbers */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="report-kpis">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+            data-testid="report-kpis"
+          >
             {[
               {
                 label: "Total Projects",
@@ -381,9 +411,13 @@ export default function WeeklyReportView({
               {
                 label: "Decisions / Risks",
                 value: stats.blocked,
-                sub: stats.blocked ? "Blockers need attention" : "No Open Issues Logged",
+                sub: stats.blocked
+                  ? "Blockers need attention"
+                  : "No Open Issues Logged",
                 icon: "🛡️",
-                tone: stats.blocked ? "bg-red-50 text-red-600" : "bg-slate-50 text-slate-500",
+                tone: stats.blocked
+                  ? "bg-red-50 text-red-600"
+                  : "bg-slate-50 text-slate-500",
                 labelTone: stats.blocked ? "text-red-600" : "text-slate-500",
               },
             ].map((c) => (
@@ -392,13 +426,19 @@ export default function WeeklyReportView({
                 className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80 flex items-center justify-between"
               >
                 <div>
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${c.labelTone}`}>
+                  <p
+                    className={`text-xs font-semibold uppercase tracking-wider ${c.labelTone}`}
+                  >
                     {c.label}
                   </p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-2">{c.value}</p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-2">
+                    {c.value}
+                  </p>
                   <p className="text-xs text-slate-400 mt-1">{c.sub}</p>
                 </div>
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-xl ${c.tone}`}>
+                <div
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-xl ${c.tone}`}
+                >
                   {c.icon}
                 </div>
               </div>
@@ -427,34 +467,56 @@ export default function WeeklyReportView({
             {blockers.length > 0 && (
               <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">🛡️</div>
+                  <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+                    🛡️
+                  </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">Risks &amp; Blockers</h2>
-                    <p className="text-xs text-slate-500">{blockers.length} item(s) need a decision</p>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Risks &amp; Blockers
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {blockers.length} item(s) need a decision
+                    </p>
                   </div>
                 </div>
                 <div className="divide-y divide-slate-100">
                   {blockers.map((t) => (
-                    <div key={t.id} className="px-6 py-3 text-sm" data-testid={`blocker-${t.id}`}>
+                    <div
+                      key={t.id}
+                      className="px-6 py-3 text-sm"
+                      data-testid={`blocker-${t.id}`}
+                    >
                       <div className="flex flex-wrap items-center gap-2">
                         {t.project_code && (
                           <span
                             className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
-                            style={{ backgroundColor: t.project_color || "#64748B" }}
+                            style={{
+                              backgroundColor: t.project_color || "#64748B",
+                            }}
                           >
                             {t.project_code}
                           </span>
                         )}
-                        <span className="font-semibold text-slate-900">{t.project_name}</span>
+                        <span className="font-semibold text-slate-900">
+                          {t.project_name}
+                        </span>
                         <span className="text-slate-300">·</span>
-                        <span className="font-mono text-[10px] text-slate-400">{t.item_wb_ref}</span>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {t.item_wb_ref}
+                        </span>
                         <span className="text-slate-600">{t.item_title}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-1 pl-0.5">
-                        <span className="text-xs text-slate-500">{t.assignee_name}</span>
+                        <span className="text-xs text-slate-500">
+                          {t.assignee_name}
+                        </span>
                         <span className="text-slate-300">·</span>
-                        <span className="text-xs text-slate-600">{t.title}</span>
-                        <span className="text-xs text-red-600">— {t.blocker}</span>
+                        <span className="text-xs text-slate-600">
+                          {t.title}
+                        </span>
+                        <span className="text-xs text-red-600">
+                          — {t.blocker}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -464,13 +526,21 @@ export default function WeeklyReportView({
 
             {/* 3. What landed */}
             {shipped.length > 0 && (
-              <section className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden" data-testid="report-delivered">
+              <section
+                className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden"
+                data-testid="report-delivered"
+              >
                 <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">🚀</div>
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    🚀
+                  </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">Delivered This Week</h2>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Delivered This Week
+                    </h2>
                     <p className="text-xs text-slate-500">
-                      {shipped.length} {shipped.length === 1 ? "item" : "items"} completed
+                      {shipped.length} {shipped.length === 1 ? "item" : "items"}{" "}
+                      completed
                     </p>
                   </div>
                 </div>
@@ -484,16 +554,26 @@ export default function WeeklyReportView({
                       {i.project_code && (
                         <span
                           className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
-                          style={{ backgroundColor: i.project_color || "#64748B" }}
+                          style={{
+                            backgroundColor: i.project_color || "#64748B",
+                          }}
                         >
                           {i.project_code}
                         </span>
                       )}
-                      <span className="font-semibold text-slate-900">{i.project_name}</span>
+                      <span className="font-semibold text-slate-900">
+                        {i.project_name}
+                      </span>
                       <span className="text-slate-300">·</span>
-                      <span className="text-xs text-slate-400 font-mono">{i.wb_ref}</span>
-                      <span className="flex-1 text-slate-700 min-w-[12rem]">{i.title}</span>
-                      <span className="text-xs text-slate-500">{i.actual_date}</span>
+                      <span className="text-xs text-slate-400 font-mono">
+                        {i.wb_ref}
+                      </span>
+                      <span className="flex-1 text-slate-700 min-w-[12rem]">
+                        {i.title}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {i.actual_date}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -502,7 +582,10 @@ export default function WeeklyReportView({
           </div>
 
           {/* 4. Composition — the summary proper. Detail only on click. */}
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="report-charts">
+          <section
+            className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+            data-testid="report-charts"
+          >
             <CompositionChart
               title="Tasks by Project"
               caption={`${byProject.length} projects · click a bar for the full task list`}
@@ -516,115 +599,130 @@ export default function WeeklyReportView({
             {/* Right column: the picked project's task list. Team Composition
                 by Project is kept in the file but not rendered — see StaffingChart. */}
             {drill ? (
-          <section
-            className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col max-h-[85vh] min-h-[32rem]"
-            data-testid="report-drill"
-          >
-            <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
-              <span
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold text-white"
-                style={{ backgroundColor: drill.color || "#64748B" }}
+              <section
+                className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col max-h-[85vh] min-h-[32rem]"
+                data-testid="report-drill"
               >
-                {(drill.tag || drill.label).slice(0, 3).toUpperCase()}
-              </span>
-              <div>
-                <h2 className="text-base font-bold text-slate-900">{drill.label}</h2>
-                <p className="text-xs text-slate-500">
-                  {drill.total} tasks · {drill.complete} completed · {drill.incomplete} in progress
-                  {drill.blocked > 0 ? ` · ${drill.blocked} blocked` : ""}
-                </p>
-              </div>
-              <div className="ml-auto flex items-center gap-2">
-                {drillVideos.length > 0 && (
-                  <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
-                    {[
-                      ["tasks", `Tasks ${drill.total}`],
-                      ["videos", `Videos ${drillVideos.length}`],
-                    ].map(([v, label]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => setPanelTab(v)}
-                        className={`px-2.5 h-7 text-[11px] font-semibold ${
-                          panelTab === v ? "bg-slate-800 text-white" : "bg-white text-slate-500"
-                        }`}
-                        data-testid={`drill-tab-${v}`}
-                        aria-pressed={panelTab === v}
-                      >
-                        {label}
-                      </button>
+                <div className="px-6 py-4 border-b border-slate-200/80 flex items-center gap-3">
+                  <span
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold text-white"
+                    style={{ backgroundColor: drill.color || "#64748B" }}
+                  >
+                    {(drill.tag || drill.label).slice(0, 3).toUpperCase()}
+                  </span>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      {drill.label}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {drill.total} tasks · {drill.complete} completed ·{" "}
+                      {drill.incomplete} in progress
+                      {drill.blocked > 0 ? ` · ${drill.blocked} blocked` : ""}
+                    </p>
+                  </div>
+                  <div className="ml-auto flex items-center gap-2">
+                    {drillVideos.length > 0 && (
+                      <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                        {[
+                          ["tasks", `Tasks ${drill.total}`],
+                          ["videos", `Videos ${drillVideos.length}`],
+                        ].map(([v, label]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setPanelTab(v)}
+                            className={`px-2.5 h-7 text-[11px] font-semibold ${
+                              panelTab === v
+                                ? "bg-slate-800 text-white"
+                                : "bg-white text-slate-500"
+                            }`}
+                            data-testid={`drill-tab-${v}`}
+                            aria-pressed={panelTab === v}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelected(null)}
+                      className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg border border-slate-200"
+                      data-testid="report-drill-close"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+                {panelTab === "videos" && drillVideos.length > 0 ? (
+                  <VideoPanel videos={drillVideos} />
+                ) : (
+                  <div className="divide-y divide-slate-200 overflow-y-auto">
+                    {drillGroups.map((g) => (
+                      <div key={g.id} data-testid={`drill-item-${g.id}`}>
+                        {/* The backlog item this work sits under */}
+                        <div className="px-6 py-2 bg-slate-50 flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-[10px] font-bold text-slate-500">
+                            {g.wbRef}
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {g.title}
+                          </span>
+                          {selected.dim === "member" && g.projectName && (
+                            <>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-xs text-slate-500">
+                                {g.projectName}
+                              </span>
+                            </>
+                          )}
+                          <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-slate-500">
+                            {g.done}/{g.tasks.length} done · {g.status}
+                          </span>
+                        </div>
+
+                        <table className="w-full text-sm">
+                          <tbody className="divide-y divide-slate-100">
+                            {g.tasks.map((t) => {
+                              const done = taskStatus(t.status) === "Complete";
+                              return (
+                                <tr
+                                  key={t.id}
+                                  data-testid={`report-drill-task-${t.id}`}
+                                >
+                                  <td className="px-6 py-2.5 text-justify text-slate-700 align-top">
+                                    {t.title}
+                                    {t.blocker && (
+                                      <span className="text-red-600 text-xs">
+                                        {" "}
+                                        — {t.blocker}
+                                      </span>
+                                    )}
+                                    <div className="text-xs text-slate-400 mt-0.5">
+                                      {t.assignee_name}
+                                    </div>
+                                  </td>
+                                  <td className="px-6 py-2.5 w-px whitespace-nowrap text-right align-top">
+                                    <span
+                                      className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                                        done
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-blue-50 text-blue-700"
+                                      }`}
+                                    >
+                                      {done ? "Completed" : "In Progress"}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                     ))}
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setSelected(null)}
-                  className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg border border-slate-200"
-                  data-testid="report-drill-close"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            {panelTab === "videos" && drillVideos.length > 0 ? (
-              <VideoPanel videos={drillVideos} />
-            ) : (
-            <div className="divide-y divide-slate-200 overflow-y-auto">
-              {drillGroups.map((g) => (
-                <div key={g.id} data-testid={`drill-item-${g.id}`}>
-                  {/* The backlog item this work sits under */}
-                  <div className="px-6 py-2 bg-slate-50 flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-[10px] font-bold text-slate-500">
-                      {g.wbRef}
-                    </span>
-                    <span className="text-sm font-semibold text-slate-900">{g.title}</span>
-                    {selected.dim === "member" && g.projectName && (
-                      <>
-                        <span className="text-slate-300">·</span>
-                        <span className="text-xs text-slate-500">{g.projectName}</span>
-                      </>
-                    )}
-                    <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                      {g.done}/{g.tasks.length} done · {g.status}
-                    </span>
-                  </div>
-
-                  <table className="w-full text-sm">
-                    <tbody className="divide-y divide-slate-100">
-                      {g.tasks.map((t) => {
-                        const done = taskStatus(t.status) === "Complete";
-                        return (
-                          <tr key={t.id} data-testid={`report-drill-task-${t.id}`}>
-                            <td className="px-6 py-2 text-slate-600 whitespace-nowrap w-44 align-top">
-                              {t.assignee_name}
-                            </td>
-                            <td className="px-3 py-2 text-slate-700">
-                              {t.title}
-                              {t.blocker && (
-                                <span className="text-red-600 text-xs"> — {t.blocker}</span>
-                              )}
-                            </td>
-                            <td className="px-6 py-2 w-32 align-top">
-                              <span
-                                className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                                  done
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : "bg-blue-50 text-blue-700"
-                                }`}
-                              >
-                                {done ? "Completed" : "In Progress"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </div>
-            )}
-          </section>
+              </section>
             ) : (
               <section
                 className="bg-white rounded-2xl shadow-sm border border-slate-200/80 flex items-center justify-center p-10 text-center"
@@ -632,16 +730,17 @@ export default function WeeklyReportView({
               >
                 <div>
                   <div className="text-2xl mb-2">📋</div>
-                  <p className="text-sm font-semibold text-slate-700">No project selected</p>
+                  <p className="text-sm font-semibold text-slate-700">
+                    No project selected
+                  </p>
                   <p className="text-xs text-slate-500 mt-1 max-w-[18rem]">
-                    Click a bar on the left to list that project&rsquo;s backlog items and
-                    the tasks under them.
+                    Click a bar on the left to list that project&rsquo;s backlog
+                    items and the tasks under them.
                   </p>
                 </div>
               </section>
             )}
           </section>
-
 
           <footer className="text-center text-xs text-slate-400 pb-4">
             Nexora Devops · generated {longDate(iso(new Date()))}
@@ -748,63 +847,67 @@ function VideoPanel({ videos }) {
   return (
     <div className="flex flex-col min-h-0 flex-1" data-testid="video-panel">
       <div className="flex-1 min-h-0 overflow-y-auto">
-      {/* Who is presenting and what they are showing, read before it plays */}
-      <div className="px-6 pt-4 pb-3 border-b border-slate-200/80" data-testid="video-caption">
-        <div className="flex items-start gap-3">
-          {video.presenter_name && (
-            <span
-              className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold text-white font-mono bg-slate-700"
-              title={video.presenter_name}
-            >
-              {video.presenter_name.slice(0, 2).toUpperCase()}
-            </span>
-          )}
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900">
-              {video.title || "Untitled video"}
-            </div>
-            <div className="text-xs text-slate-500">
-              {video.presenter_name ? (
-                <>
-                  Presented by{" "}
-                  <span className="font-semibold text-slate-700">{video.presenter_name}</span>
-                </>
-              ) : (
-                "No presenter recorded"
-              )}
-              {video.week_start ? ` · week of ${video.week_start}` : ""}
+        {/* Who is presenting and what they are showing, read before it plays */}
+        <div
+          className="px-6 pt-4 pb-3 border-b border-slate-200/80"
+          data-testid="video-caption"
+        >
+          <div className="flex items-start gap-3">
+            {video.presenter_name && (
+              <span
+                className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold text-white font-mono bg-slate-700"
+                title={video.presenter_name}
+              >
+                {video.presenter_name.slice(0, 2).toUpperCase()}
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900">
+                {video.title || "Untitled video"}
+              </div>
+              <div className="text-xs text-slate-500">
+                {video.presenter_name ? (
+                  <>
+                    Presented by{" "}
+                    <span className="font-semibold text-slate-700">
+                      {video.presenter_name}
+                    </span>
+                  </>
+                ) : (
+                  "No presenter recorded"
+                )}
+                {video.week_start ? ` · week of ${video.week_start}` : ""}
+              </div>
             </div>
           </div>
+          <VideoDescription text={video.description} videoId={video.video_id} />
         </div>
-        <VideoDescription text={video.description} videoId={video.video_id} />
-      </div>
 
-      <div className="bg-slate-900 shrink-0">
-        <div className="relative w-full" style={{ paddingTop: "56.25%" }}>
-          <iframe
-            key={`${video.video_id}-${touched}`}
-            src={`https://www.youtube-nocookie.com/embed/${video.video_id}?${params}`}
-            title={video.title || "Project video"}
-            className="absolute inset-0 w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            frameBorder="0"
-            data-testid="video-frame"
-          />
+        <div className="bg-slate-900 shrink-0">
+          <div className="relative w-full" style={{ paddingTop: "56.25%" }}>
+            <iframe
+              key={`${video.video_id}-${touched}`}
+              src={`https://www.youtube-nocookie.com/embed/${video.video_id}?${params}`}
+              title={video.title || "Project video"}
+              className="absolute inset-0 w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              frameBorder="0"
+              data-testid="video-frame"
+            />
+          </div>
         </div>
-      </div>
 
-      <div className="px-6 py-2.5 border-b border-slate-200/80 shrink-0">
-        <a
-          href={video.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[11px] text-slate-400 hover:text-blue-600 break-all"
-        >
-          {video.url}
-        </a>
-      </div>
-
+        <div className="px-6 py-2.5 border-b border-slate-200/80 shrink-0">
+          <a
+            href={video.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] text-slate-400 hover:text-blue-600 break-all"
+          >
+            {video.url}
+          </a>
+        </div>
       </div>
 
       {videos.length > 1 && (
@@ -816,40 +919,40 @@ function VideoPanel({ videos }) {
             Playlist · {videos.length} videos
           </div>
           <div className="divide-y divide-slate-100 overflow-y-auto min-h-0">
-          {videos.map((v, i) => (
-            <button
-              key={v.video_id}
-              type="button"
-              onClick={() => {
-                setCurrent(i);
-                setTouched(true); // their click is the gesture that allows sound
-              }}
-              className={`w-full text-left px-6 py-2.5 flex items-center gap-3 hover:bg-slate-50 ${
-                i === current ? "bg-slate-50" : ""
-              }`}
-              data-testid={`video-pick-${v.video_id}`}
-            >
-              <img
-                src={`https://i.ytimg.com/vi/${v.video_id}/default.jpg`}
-                alt=""
-                className="w-16 h-9 object-cover rounded-sm bg-slate-200 shrink-0"
-                loading="lazy"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm text-slate-800 truncate">
-                  {v.title || "Untitled video"}
+            {videos.map((v, i) => (
+              <button
+                key={v.video_id}
+                type="button"
+                onClick={() => {
+                  setCurrent(i);
+                  setTouched(true); // their click is the gesture that allows sound
+                }}
+                className={`w-full text-left px-6 py-2.5 flex items-center gap-3 hover:bg-slate-50 ${
+                  i === current ? "bg-slate-50" : ""
+                }`}
+                data-testid={`video-pick-${v.video_id}`}
+              >
+                <img
+                  src={`https://i.ytimg.com/vi/${v.video_id}/default.jpg`}
+                  alt=""
+                  className="w-16 h-9 object-cover rounded-sm bg-slate-200 shrink-0"
+                  loading="lazy"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm text-slate-800 truncate">
+                    {v.title || "Untitled video"}
+                  </span>
+                  <span className="block text-[10px] text-slate-400">
+                    {v.presenter_name || v.video_id}
+                  </span>
                 </span>
-                <span className="block text-[10px] text-slate-400">
-                  {v.presenter_name || v.video_id}
-                </span>
-              </span>
-              {i === current && (
-                <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-blue-600">
-                  playing
-                </span>
-              )}
-            </button>
-          ))}
+                {i === current && (
+                  <span className="ml-auto text-[10px] font-mono uppercase tracking-widest text-blue-600">
+                    playing
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -864,7 +967,9 @@ function VideoPanel({ videos }) {
 function VideoBadge({ videos }) {
   if (!videos?.length) return null;
 
-  const presenters = [...new Set(videos.map((v) => v.presenter_name).filter(Boolean))];
+  const presenters = [
+    ...new Set(videos.map((v) => v.presenter_name).filter(Boolean)),
+  ];
   const who =
     presenters.length === 0
       ? null
@@ -887,13 +992,24 @@ function VideoBadge({ videos }) {
       </svg>
       {videos.length}
       {who && (
-        <span className="font-semibold truncate max-w-[8rem] text-white/90">{who}</span>
+        <span className="font-semibold truncate max-w-[8rem] text-white/90">
+          {who}
+        </span>
       )}
     </span>
   );
 }
 
-function CompositionChart({ title, caption, rows, videos, dim, selected, onSelect, showSummary }) {
+function CompositionChart({
+  title,
+  caption,
+  rows,
+  videos,
+  dim,
+  selected,
+  onSelect,
+  showSummary,
+}) {
   const max = Math.max(1, ...rows.map((r) => r.total));
 
   return (
@@ -906,8 +1022,14 @@ function CompositionChart({ title, caption, rows, videos, dim, selected, onSelec
         {/* Legend: two series, so identity is never colour-alone. */}
         <div className="ml-auto flex items-center gap-3">
           {Object.entries(SERIES).map(([name, color]) => (
-            <span key={name} className="flex items-center gap-1.5 text-xs text-slate-600">
-              <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: color }} />
+            <span
+              key={name}
+              className="flex items-center gap-1.5 text-xs text-slate-600"
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-sm"
+                style={{ backgroundColor: color }}
+              />
               {name}
             </span>
           ))}
@@ -917,7 +1039,9 @@ function CompositionChart({ title, caption, rows, videos, dim, selected, onSelec
       <div className="p-4 space-y-1">
         {rows.map((r) => {
           const isSelected =
-            selected && selected.dim === dim && String(selected.key) === String(r.key);
+            selected &&
+            selected.dim === dim &&
+            String(selected.key) === String(r.key);
           return (
             <button
               key={r.key}
@@ -933,9 +1057,16 @@ function CompositionChart({ title, caption, rows, videos, dim, selected, onSelec
                 <span className="text-xs font-semibold text-slate-800 truncate max-w-[60%]">
                   {r.label}
                 </span>
-                {r.tag && <span className="text-[10px] text-slate-400 truncate">{r.tag}</span>}
+                {r.tag && (
+                  <span className="text-[10px] text-slate-400 truncate">
+                    {r.tag}
+                  </span>
+                )}
                 {r.blocked > 0 && (
-                  <span className="text-[10px] text-red-600" title={`${r.blocked} blocked`}>
+                  <span
+                    className="text-[10px] text-red-600"
+                    title={`${r.blocked} blocked`}
+                  >
                     ⚠ {r.blocked}
                   </span>
                 )}
@@ -948,7 +1079,10 @@ function CompositionChart({ title, caption, rows, videos, dim, selected, onSelec
                 </span>
               </div>
 
-              <div className="flex items-stretch h-3" style={{ width: `${(r.total / max) * 100}%` }}>
+              <div
+                className="flex items-stretch h-3"
+                style={{ width: `${(r.total / max) * 100}%` }}
+              >
                 {r.complete > 0 && (
                   <div
                     className="h-full"
@@ -1024,7 +1158,9 @@ function WeekNarrative({ row }) {
   const list = (arr, n, withProgress) =>
     arr
       .slice(0, n)
-      .map((i) => (withProgress ? `${i.title} (${i.done}/${i.total})` : i.title))
+      .map((i) =>
+        withProgress ? `${i.title} (${i.done}/${i.total})` : i.title,
+      )
       .join(" · ") + (arr.length > n ? ` +${arr.length - n} more` : "");
 
   if (all.length === 0) return null;
@@ -1037,7 +1173,9 @@ function WeekNarrative({ row }) {
           {list(delivered, 2, false)}
         </>
       )}
-      {delivered.length > 0 && inFlight.length > 0 && <span className="text-slate-300"> — </span>}
+      {delivered.length > 0 && inFlight.length > 0 && (
+        <span className="text-slate-300"> — </span>
+      )}
       {inFlight.length > 0 && (
         <>
           <span className="font-semibold text-blue-700">In flight:</span>{" "}
@@ -1067,9 +1205,9 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
   const rows = view === "project" ? byProject : byMember;
   const max = Math.max(1, ...rows.map((r) => r.total));
 
-  const rolesPresent = [...new Set(byProject.flatMap((r) => r.roles.map((x) => x.role)))].sort(
-    (a, b) => roleRank(a) - roleRank(b),
-  );
+  const rolesPresent = [
+    ...new Set(byProject.flatMap((r) => r.roles.map((x) => x.role))),
+  ].sort((a, b) => roleRank(a) - roleRank(b));
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
@@ -1077,7 +1215,9 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
         <div className="flex items-center gap-3 flex-wrap">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              {view === "project" ? "Team Composition by Project" : "Project Load by Member"}
+              {view === "project"
+                ? "Team Composition by Project"
+                : "Project Load by Member"}
             </h2>
             <p className="text-xs text-slate-500">
               {view === "project"
@@ -1095,7 +1235,9 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
                 type="button"
                 onClick={() => setView(v)}
                 className={`px-2.5 h-7 text-[11px] font-semibold ${
-                  view === v ? "bg-slate-800 text-white" : "bg-white text-slate-500"
+                  view === v
+                    ? "bg-slate-800 text-white"
+                    : "bg-white text-slate-500"
                 }`}
                 data-testid={`staffing-view-${v}`}
                 aria-pressed={view === v}
@@ -1109,8 +1251,14 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
         {view === "project" && (
           <div className="flex items-center gap-2.5 flex-wrap">
             {rolesPresent.map((role) => (
-              <span key={role} className="flex items-center gap-1.5 text-xs text-slate-600">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: roleColor(role) }} />
+              <span
+                key={role}
+                className="flex items-center gap-1.5 text-xs text-slate-600"
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-sm"
+                  style={{ backgroundColor: roleColor(role) }}
+                />
                 {role}
               </span>
             ))}
@@ -1122,7 +1270,9 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
         {rows.map((r) => {
           const dim = view === "project" ? "project" : "member";
           const isSelected =
-            selected && selected.dim === dim && String(selected.key) === String(r.key);
+            selected &&
+            selected.dim === dim &&
+            String(selected.key) === String(r.key);
 
           // Project view stacks roles; member view stacks the projects themselves.
           const segments =
@@ -1155,7 +1305,9 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
                 <span className="text-xs font-semibold text-slate-800 truncate max-w-[55%]">
                   {r.label}
                 </span>
-                {r.tag && <span className="text-[10px] text-slate-400">{r.tag}</span>}
+                {r.tag && (
+                  <span className="text-[10px] text-slate-400">{r.tag}</span>
+                )}
                 <span className="ml-auto text-xs font-bold text-slate-700 tabular-nums">
                   {view === "project"
                     ? `${r.total} ${r.total === 1 ? "person" : "people"}`
@@ -1163,7 +1315,10 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
                 </span>
               </div>
 
-              <div className="flex items-stretch h-3" style={{ width: `${(r.total / max) * 100}%` }}>
+              <div
+                className="flex items-stretch h-3"
+                style={{ width: `${(r.total / max) * 100}%` }}
+              >
                 {segments.map((seg, i) => (
                   <div
                     key={seg.id}
@@ -1199,18 +1354,29 @@ function StaffingChart({ byProject, byMember, selected, onSelect }) {
                   ? r.roles.map((x, i) => (
                       <span key={x.role}>
                         {i > 0 && <span className="text-slate-300"> · </span>}
-                        <span className="font-semibold text-slate-600">{x.count}</span>{" "}
-                        <span style={{ color: roleColor(x.role) }}>{x.role}</span>{" "}
-                        <span className="text-slate-400">({x.names.join(", ")})</span>
+                        <span className="font-semibold text-slate-600">
+                          {x.count}
+                        </span>{" "}
+                        <span style={{ color: roleColor(x.role) }}>
+                          {x.role}
+                        </span>{" "}
+                        <span className="text-slate-400">
+                          ({x.names.join(", ")})
+                        </span>
                       </span>
                     ))
                   : r.projects.map((x, i) => (
                       <span key={x.key}>
                         {i > 0 && <span className="text-slate-300"> · </span>}
-                        <span style={{ color: x.color || "#64748B" }} className="font-semibold">
+                        <span
+                          style={{ color: x.color || "#64748B" }}
+                          className="font-semibold"
+                        >
                           {x.name}
                         </span>{" "}
-                        <span className="text-slate-400">({x.tasks} tasks)</span>
+                        <span className="text-slate-400">
+                          ({x.tasks} tasks)
+                        </span>
                       </span>
                     ))}
               </p>

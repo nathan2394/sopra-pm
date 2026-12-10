@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   createQaFinding,
   deleteQaAttachment,
@@ -9,7 +14,7 @@ import {
   fetchQaAttachments,
   closeQaPeriod,
   createQaPeriod,
-  fetchProjects,
+  fetchQaProjects,
   fetchQaPeriods,
   fetchQaFindings,
   updateQaFinding,
@@ -18,7 +23,9 @@ import {
 import {
   QA_CHECK_STATUSES,
   QA_CHECK_TONE,
-  QA_DEVELOPER_ROLES,
+  qaCanDev,
+  qaCanTest,
+  qaCanRetest,
   QA_ENVIRONMENTS,
   QA_KATEGORI,
   QA_KATEGORI_SEVERITY,
@@ -36,12 +43,13 @@ import {
   sumRekap,
   buildTimeline,
   statusOf,
-  summarizeProject, 
+  summarizeProject,
   turnOf,
 } from "@/lib/qaScore";
 import { useAuth } from "@/lib/AuthContext";
-import QaDashboard from "@/components/qa/QaDashboard";
+// import QaDashboard from "@/components/qa/QaDashboard";
 import FindingDrawer from "@/components/FindingDrawer";
+import TablePager, { usePagination } from "@/components/TablePager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -164,7 +172,7 @@ export default function QaFindings() {
     try {
       const [findingRows, projectRows, periodRows] = await Promise.all([
         fetchQaFindings(),
-        fetchProjects(),
+        fetchQaProjects(),
         fetchQaPeriods(),
       ]);
       setFindings(findingRows);
@@ -196,18 +204,19 @@ export default function QaFindings() {
   // The design splits the log in two: testers own the Pengujian columns,
   // developers own the Tindak Lanjut columns. This app's role list has no
   // "Head of IT", so nobody holds both halves at once.
-  const canDev = QA_DEVELOPER_ROLES.includes(user?.role);
-  const canTester = !canDev;
+  // Super Admin bisa mengisi kedua sisi.
+  const canDev = qaCanDev(user?.role);
+  const canTester = qaCanTest(user?.role);
 
   // Developers land on what is waiting for them: Open and Reopened findings.
   const devDefaultApplied = useRef(false);
   useEffect(() => {
-    if (canDev && !devDefaultApplied.current) {
+    if (canDev && !canTester && !devDefaultApplied.current) {
       devDefaultApplied.current = true;
       setDraft((current) => ({ ...current, status: "Perlu dikerjakan" }));
       setApplied((current) => ({ ...current, status: "Perlu dikerjakan" }));
     }
-  }, [canDev]);
+  }, [canDev, canTester]);
 
   const projectRows = useMemo(() => {
     const grouped = new Map();
@@ -246,7 +255,16 @@ export default function QaFindings() {
       toast.error(`Assign a QA controller to ${currentProject.name} first.`);
       return;
     }
-    const env = environment === "all" ? "Testing" : environment;
+    const hasUat = periods.some(
+      (item) =>
+        item.project_id === currentProject.id &&
+        item.environment === "Testing" &&
+        item.status === "Active",
+    );
+
+    const env =
+      environment !== "all" ? environment : hasUat ? "Testing" : "Production";
+
     const period = periods.find(
       (item) =>
         item.project_id === currentProject.id &&
@@ -579,6 +597,15 @@ export default function QaFindings() {
     });
   }, [projectSummaries, listSearch, listSegment, listSort]);
 
+  const projectPager = usePagination(
+    listRows,
+    `${listSearch}|${listSegment}|${listSort}`,
+  );
+  const findingPager = usePagination(
+    visible,
+    `${routeProjectId}|${environment}|${search}|${JSON.stringify(applied)}`,
+  );
+
   const listCards = useMemo(() => {
     const running = projectSummaries.filter((r) => r.testing);
     const scored = running.filter((r) => r.sum.score !== null);
@@ -638,6 +665,9 @@ export default function QaFindings() {
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  if (routeProjectId && !loading && !error && !currentProject)
+    return <Navigate to="/quality" replace />;
 
   if (!routeProjectId) {
     const KATEGORI_ORDER = [
@@ -812,173 +842,185 @@ export default function QaFindings() {
                       </td>
                     </tr>
                   )}
-                  {listRows.map(({ project, testing, sum, prodOpen }) => {
-                    const rawDays = testing?.end_date
-                      ? Math.ceil(
-                          (new Date(testing.end_date).getTime() - Date.now()) /
-                            86400000,
-                        )
-                      : NaN;
-                    const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
-                    const pct = sum.total
-                      ? Math.round((sum.closed / sum.total) * 100)
-                      : 0;
-                    return (
-                      <tr
-                        key={project.id}
-                        className="hover:bg-slate-50/70"
-                        data-testid={`qa-project-row-${project.id}`}
-                      >
-                        <td className="px-3 py-2">
-                          <button
-                            type="button"
-                            onClick={() => openProject(project.id)}
-                            className="flex w-full min-w-0 items-center gap-2.5 text-left"
-                            data-testid={`qa-project-open-${project.id}`}
-                          >
-                            <span
-                              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded text-[9px] font-bold text-white"
-                              style={{
-                                backgroundColor: project.color || "#2563EB",
-                              }}
+                  {projectPager.pageRows.map(
+                    ({ project, testing, sum, prodOpen }) => {
+                      const rawDays = testing?.end_date
+                        ? Math.ceil(
+                            (new Date(testing.end_date).getTime() -
+                              Date.now()) /
+                              86400000,
+                          )
+                        : NaN;
+                      const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
+                      const pct = sum.total
+                        ? Math.round((sum.closed / sum.total) * 100)
+                        : 0;
+                      return (
+                        <tr
+                          key={project.id}
+                          className="hover:bg-slate-50/70"
+                          data-testid={`qa-project-row-${project.id}`}
+                        >
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => openProject(project.id)}
+                              className="flex w-full min-w-0 items-center gap-2.5 text-left"
+                              data-testid={`qa-project-open-${project.id}`}
                             >
-                              {project.code ||
-                                project.name.slice(0, 2).toUpperCase()}
-                            </span>
-                            <span className="truncate text-[13px] font-semibold text-slate-900 hover:text-blue-700">
-                              {project.name}
-                            </span>
-                          </button>
-                        </td>
-                        <td className="px-3 py-2">
-                          {testing ? (
-                            <>
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                Running
-                              </span>
-                              <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                                {testing.start_date} –{" "}
-                                {testing.end_date || "open"}
-                                {daysLeft !== null && daysLeft <= 7 && (
-                                  <span
-                                    className={`ml-1 font-semibold ${
-                                      daysLeft < 0
-                                        ? "text-red-600"
-                                        : "text-amber-600"
-                                    }`}
-                                  >
-                                    ·{" "}
-                                    {daysLeft < 0
-                                      ? `lewat ${-daysLeft} hari`
-                                      : `${daysLeft} hari lagi`}
-                                  </span>
-                                )}
-                              </div>
-                            </>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                              No UAT
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {testing ? (
-                            <div className="w-[120px]">
-                              <div className="text-[11px] text-slate-500">
-                                {sum.total
-                                  ? `${sum.closed} of ${sum.total} closed`
-                                  : "No findings yet"}
-                              </div>
-                              <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className="h-full rounded-full bg-blue-600"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {testing ? (
-                            <>
-                              <div
-                                className={`text-base font-semibold tabular-nums ${
-                                  sum.open ? "text-red-700" : "text-slate-400"
-                                }`}
+                              <span
+                                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded text-[9px] font-bold text-white"
+                                style={{
+                                  backgroundColor: project.color || "#2563EB",
+                                }}
                               >
-                                {sum.open}
-                              </div>
-                              {sum.open > 0 && (
-                                <div className="text-[11px] text-slate-500">
-                                  {breakdown(sum)}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {sum.score !== null ? (
-                            <>
-                              <div>
-                                <span
-                                  className={`text-base font-semibold tabular-nums ${nilaiAkhirTone(sum.score)}`}
-                                >
-                                  {sum.score}
-                                </span>{" "}
-                                <span className="text-xs text-slate-400">
-                                  /100
+                                {project.code ||
+                                  project.name.slice(0, 2).toUpperCase()}
+                              </span>
+                              <span className="truncate text-[13px] font-semibold text-slate-900 hover:text-blue-700">
+                                {project.name}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="px-3 py-2">
+                            {testing ? (
+                              <>
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                  Running
                                 </span>
+                                <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
+                                  {testing.start_date} –{" "}
+                                  {testing.end_date || "open"}
+                                  {daysLeft !== null && daysLeft <= 7 && (
+                                    <span
+                                      className={`ml-1 font-semibold ${
+                                        daysLeft < 0
+                                          ? "text-red-600"
+                                          : "text-amber-600"
+                                      }`}
+                                    >
+                                      ·{" "}
+                                      {daysLeft < 0
+                                        ? `lewat ${-daysLeft} hari`
+                                        : `${daysLeft} hari lagi`}
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                                No UAT
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            {testing ? (
+                              <div className="w-[120px]">
+                                <div className="text-[11px] text-slate-500">
+                                  {sum.total
+                                    ? `${sum.closed} of ${sum.total} closed`
+                                    : "No findings yet"}
+                                </div>
+                                <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
+                                  <div
+                                    className="h-full rounded-full bg-blue-600"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-500">
-                                −{sum.nilai} poin
-                              </div>
-                            </>
-                          ) : testing ? (
-                            <>
-                              <div className="text-base text-slate-300">—</div>
-                              <div className="text-[11px] text-slate-500">
-                                belum dinilai
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                          {prodOpen}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {testing ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-3 text-xs"
-                              onClick={() => openProject(project.id, "Testing")}
-                              data-testid={`qa-project-uat-${project.id}`}
-                            >
-                              Open findings →
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              className="h-7 px-3 text-xs"
-                              onClick={() => startPeriod(project)}
-                            >
-                              Start UAT
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {testing ? (
+                              <>
+                                <div
+                                  className={`text-base font-semibold tabular-nums ${
+                                    sum.open ? "text-red-700" : "text-slate-400"
+                                  }`}
+                                >
+                                  {sum.open}
+                                </div>
+                                {sum.open > 0 && (
+                                  <div className="text-[11px] text-slate-500">
+                                    {breakdown(sum)}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {sum.score !== null ? (
+                              <>
+                                <div>
+                                  <span
+                                    className={`text-base font-semibold tabular-nums ${nilaiAkhirTone(sum.score)}`}
+                                  >
+                                    {sum.score}
+                                  </span>{" "}
+                                  <span className="text-xs text-slate-400">
+                                    /100
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  −{sum.nilai} poin
+                                </div>
+                              </>
+                            ) : testing ? (
+                              <>
+                                <div className="text-base text-slate-300">
+                                  —
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  belum dinilai
+                                </div>
+                              </>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {prodOpen}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {testing ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-3 text-xs"
+                                onClick={() =>
+                                  openProject(project.id, "Testing")
+                                }
+                                data-testid={`qa-project-uat-${project.id}`}
+                              >
+                                Open findings →
+                              </Button>
+                            ) : canTester ? (
+                              <Button
+                                size="sm"
+                                className="h-7 px-3 text-xs"
+                                onClick={() => startPeriod(project)}
+                              >
+                                Start UAT
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-slate-400">
+                                Belum ada UAT
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    },
+                  )}
                 </tbody>
               </table>
+              <TablePager {...projectPager} />
             </div>
           </div>
         )}
@@ -1353,7 +1395,7 @@ export default function QaFindings() {
                   type="button"
                   onClick={() => {
                     setModulOpen(false);
-                    setHighlightId(row.finding.id);
+                    setSelectedId(row.finding.id);
                     setTab("general");
                   }}
                   className="inline-flex h-7 min-w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2 text-[13px] font-semibold text-blue-700 hover:bg-blue-100"
@@ -1436,9 +1478,15 @@ export default function QaFindings() {
             <span className="inline-flex items-center gap-1 text-xs">
               <Lock size={12} />
               Login sebagai {user?.role || "—"} —{" "}
-              {canDev
-                ? "kolom Tester hanya baca"
-                : "kolom Developer hanya baca"}
+              {canDev && canTester
+                ? qaCanRetest(user?.role)
+                  ? "semua kolom bisa diisi"
+                  : "semua kolom bisa diisi, kecuali retest"
+                : canDev
+                  ? "kolom Tester hanya baca"
+                  : canTester
+                    ? "kolom Developer hanya baca"
+                    : "hanya baca"}
             </span>
           </div>
         </div>
@@ -1518,11 +1566,11 @@ export default function QaFindings() {
         </button>
       </section>
 
-      <QaDashboard
+      {/* <QaDashboard
         findings={logFindings.map(({ finding }) => finding)}
         filters={applied}
         onFilter={setFilter}
-      />
+      /> */}
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1679,7 +1727,7 @@ export default function QaFindings() {
                     </td>
                   </tr>
                 )}
-                {visible.map(({ finding, no }) => {
+                {findingPager.pageRows.map(({ finding, no }) => {
                   const status = statusOf(finding);
                   const last = buildTimeline(finding)[0];
                   const picked =
@@ -1710,7 +1758,9 @@ export default function QaFindings() {
                           {finding.kategori}
                         </Pill>
                       </Td>
-                      <Td>{finding.environment}</Td>
+                      <Td className="whitespace-nowrap">
+                        {finding.environment}
+                      </Td>
                       <Td>{finding.reported_by_name || "—"}</Td>
                       <Td>{finding.check_by_name || "—"}</Td>
                       <Td>
@@ -1732,6 +1782,7 @@ export default function QaFindings() {
                 })}
               </tbody>
             </table>
+            <TablePager {...findingPager} />
           </div>
         )}
       </div>
@@ -2041,6 +2092,7 @@ const fileSize = (bytes) =>
  * The one dialog the log still has. Every field is edited in its row now, so this
  * is only the lampiran: a temuan's screenshots and recordings.
  */
+// lampiran dialog kgk kepake
 function LampiranDialog({ finding, no, canEdit, actorId, onClose, onChanged }) {
   const [rows, setRows] = useState([]);
   const [previews, setPreviews] = useState({});
@@ -2207,7 +2259,7 @@ function LampiranDialog({ finding, no, canEdit, actorId, onClose, onChanged }) {
   );
 }
 
-// tandain
+// tandain EnvCell kgk kepake
 // function EnvCell({ label, period, detail, onSelect, testId }) {
 //   return (
 //     <button

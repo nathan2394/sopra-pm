@@ -31,6 +31,12 @@ public sealed class RequireAuthFilter : IEndpointFilter
             throw ApiException.Unauthorized("Not authenticated");
 
         var identity = await _auth.DecodeAccessTokenAsync(token);
+
+        // Id user eksternal bisa sama dengan Id anggota internal, jadi token
+        // berjenis apa pun ditolak sebelum dicari di TeamMembers.
+        if (identity.FindFirst(AuthService.KindClaim) is not null)
+            throw ApiException.Forbidden("Akun ini tidak punya akses ke fitur internal.");
+
         var subject = identity.FindFirst("sub")?.Value;
         if (!int.TryParse(subject, out var userId))
             throw ApiException.Unauthorized("Invalid token");
@@ -44,7 +50,7 @@ public sealed class RequireAuthFilter : IEndpointFilter
         return await next(context);
     }
 
-    private static string? ReadBearerToken(HttpContext http)
+    internal static string? ReadBearerToken(HttpContext http)
     {
         var header = http.Request.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(header)) return null;

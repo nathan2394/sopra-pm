@@ -29,4 +29,4 @@ ELSE
 GO
 
 
-SELECT COL_LENGTH('dbo.Projects', 'Videos') AS Videos;
+-- SELECT COL_LENGTH('dbo.Projects', 'Videos') AS Videos;

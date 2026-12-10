@@ -45,8 +45,9 @@ public static class ProjectAccess
 
     public static async Task RequireSuperAdminAsync(Db db, TeamMemberRow user)
     {
-        if (await HasSchemaAsync(db) && !Is(user, SuperAdmin))
-            throw ApiException.Forbidden("Hanya Super Admin yang boleh melakukan ini.");
+        // Product Manager setara Super Admin.
+        if (await HasSchemaAsync(db) && !Is(user, SuperAdmin, ProductManager))
+            throw ApiException.Forbidden("Hanya Super Admin atau Product Manager yang boleh melakukan ini.");
     }
 
     public static async Task RequireProjectManagerAsync(Db db, TeamMemberRow user)
@@ -64,10 +65,16 @@ public static class ProjectAccess
     public static async Task RequireTesterAsync(Db db, TeamMemberRow user, int projectId)
     {
         await RequireProjectAsync(db, user, projectId);
-        if (await HasSchemaAsync(db) && !Is(user, SuperAdmin, "QA", "UI/UX"))
+        if (await HasSchemaAsync(db) && !Is(user, SuperAdmin, ProductManager, "QA", "UI/UX"))
             throw ApiException.Forbidden("Aksi ini hanya untuk tester.");
     }
 
+    public static async Task RequireRetestAsync(Db db, TeamMemberRow user, int projectId)
+    {
+        await RequireProjectAsync(db, user, projectId);
+        if (await HasSchemaAsync(db) && !Is(user, "QA"))
+            throw ApiException.Forbidden("Retest hanya untuk QA.");
+    }
     public static async Task RequireDevAsync(Db db, TeamMemberRow user, int projectId)
     {
         await RequireProjectAsync(db, user, projectId);

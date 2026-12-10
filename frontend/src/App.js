@@ -4,6 +4,7 @@ import { AuthProvider } from "@/lib/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Layout from "@/components/Layout";
 import Login from "@/pages/Login";
+import ExternalRegister from "@/pages/ExternalRegister";
 import Dashboard from "@/pages/Dashboard";
 import Backlog from "@/pages/Backlog";
 import DailyTasks from "@/pages/DailyTasks";
@@ -18,6 +19,7 @@ import Roadmap from "@/pages/Roadmap";
 import Projects from "@/pages/Projects";
 import ProjectDetail from "@/pages/ProjectDetail";
 import QaFindings from "@/pages/QaFindings";
+import ExternalReporters from "@/pages/ExternalReporters";
 
 // cek device mobile
 import useIsMobile from "@/lib/useIsMobile";
@@ -42,6 +44,7 @@ function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<ExternalRegister />} />
           {/* Shared with management: no sign-in, no navigation chrome. */}
           <Route path="/report/weekly" element={<PublicWeeklyReport />} />
           <Route element={<ProtectedRoute />}>
@@ -72,6 +75,7 @@ function App() {
               <Route path="/sprints" element={<Sprints />} />
               <Route path="/roadmap" element={<Roadmap />} />
               <Route path="/team" element={<Team />} />
+              <Route path="/external" element={<ExternalReporters />} />
               <Route
                 path="/quality"
                 element={

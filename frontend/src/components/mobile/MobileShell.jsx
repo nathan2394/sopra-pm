@@ -4,7 +4,7 @@ import { fetchQaFindings } from "@/lib/api";
 import { unreadCount } from "@/components/mobile/ticketSeen";
 import { Bell, House, Plus, Ticket, User } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/AuthContext";
-import { QA_DEVELOPER_ROLES } from "@/lib/constants";
+import { qaCanDev, qaCanTest } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -21,7 +21,8 @@ export default function MobileShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [accountOpen, setAccountOpen] = useState(false);
-  const canReport = !QA_DEVELOPER_ROLES.includes(user?.role);
+  const canReport = qaCanTest(user?.role);
+  const isDev = qaCanDev(user?.role);
   const location = useLocation();
   const [unread, setUnread] = useState(0);
 
@@ -34,7 +35,7 @@ export default function MobileShell() {
     const check = () =>
       fetchQaFindings()
         .then((rows) => {
-          if (live) setUnread(unreadCount(rows, !canReport, user.id));
+          if (live) setUnread(unreadCount(rows, isDev, user.id));
         })
         .catch(() => {});
     check();
@@ -43,7 +44,7 @@ export default function MobileShell() {
       live = false;
       window.removeEventListener("focus", check);
     };
-  }, [location.pathname, user?.id, canReport]);
+  }, [location.pathname, user?.id, isDev]);
 
   return (
     <div

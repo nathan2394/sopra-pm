@@ -20,8 +20,11 @@ import {
   QA_KATEGORI_TONE,
   QA_RETEST_STATUSES,
   QA_TONE,
+  qaCanRetest,
+  isAdminRole,
 } from "@/lib/constants";
 import { buildTimeline, formatStamp, statusOf } from "@/lib/qaScore";
+import { useAuth } from "@/lib/AuthContext";
 
 const fmt = (iso) => (iso ? formatStamp(iso).replace("\n", " ") : "—");
 const fmtDate = (date) =>
@@ -103,6 +106,9 @@ function ViewBody({
   );
   const [checkNote, setCheckNote] = useState(finding.check_note || "");
   const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
+  const canRetest = qaCanRetest(user?.role);
+  const canEditTest = canTester && !isAdminRole(user?.role);
   const status = statusOf(finding);
   const timeline = buildTimeline(finding);
 
@@ -168,6 +174,7 @@ function ViewBody({
           Temuan #{no} · {finding.environment} · dibuat{" "}
           {fmt(finding.created_at || finding.found_at)} oleh{" "}
           {finding.reported_by_name || "—"}
+          {finding.reported_by_role && ` (${finding.reported_by_role})`}
         </SheetDescription>
         <SheetTitle className="text-lg font-semibold text-slate-900">
           {finding.title}
@@ -177,16 +184,13 @@ function ViewBody({
           <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
             {finding.kategori}
           </Pill>
-          {finding.reported_by_role && (
-            <Pill tone="gray">Role: {finding.reported_by_role}</Pill>
-          )}
         </div>
       </SheetHeader>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         <section>
-          <SectionTitle locked={!canTester}>Pengujian · Tester</SectionTitle>
-          {canTester ? (
+          <SectionTitle locked={!canEditTest}>Pengujian · Tester</SectionTitle>
+          {canEditTest ? (
             <div className="space-y-3">
               <div>
                 <label className={labelCls}>Menu</label>
@@ -228,6 +232,7 @@ function ViewBody({
                     value={retestStatus}
                     onChange={(e) => setRetestStatus(e.target.value)}
                     data-testid={`qa-retest-${no}`}
+                    disabled={!canRetest}
                   >
                     {QA_RETEST_STATUSES.map((item) => (
                       <option key={item} value={item}>
@@ -243,11 +248,22 @@ function ViewBody({
                   rows={3}
                   value={retestNote}
                   onChange={(e) => setRetestNote(e.target.value)}
+                  disabled={!canRetest}
                 />
               </div>
               <div className="text-xs text-slate-500">
                 PIC retest: {finding.retest_by_name || "—"} ·{" "}
                 {fmt(finding.retest_at)}
+              </div>
+              {!canRetest && (
+                <p className="text-sm text-amber-700">
+                  Retest hanya bisa dilakukan oleh QA.
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button onClick={saveTester} disabled={!testerDirty || busy}>
+                  Simpan perubahan
+                </Button>
               </div>
             </div>
           ) : (
@@ -318,6 +334,18 @@ function ViewBody({
                   onChange={(e) => setCheckNote(e.target.value)}
                   data-testid={`qa-note-${no}`}
                 />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => saveDev(false)}
+                  disabled={busy}
+                >
+                  Simpan draft
+                </Button>
+                <Button onClick={() => saveDev(true)} disabled={busy}>
+                  Kirim ke retest →
+                </Button>
               </div>
             </div>
           ) : (
@@ -399,34 +427,12 @@ function ViewBody({
             <Trash size={14} /> Hapus
           </Button>
         ) : (
+          <span />
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Tutup
           </Button>
-        )}
-        <div className="flex gap-2">
-          {canTester ? (
-            <>
-              <Button variant="outline" onClick={onClose}>
-                Tutup
-              </Button>
-              <Button onClick={saveTester} disabled={!testerDirty || busy}>
-                Simpan perubahan
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => saveDev(false)}
-                disabled={busy}
-              >
-                Simpan draft
-              </Button>
-              <Button onClick={() => saveDev(true)} disabled={busy}>
-                Kirim ke retest →
-              </Button>
-            </>
-          )}
         </div>
       </SheetFooter>
     </>
@@ -554,7 +560,7 @@ export default function FindingDrawer(props) {
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col gap-0 p-0 sm:max-w-[480px]"
+        className="flex w-full flex-col gap-0 p-0 sm:max-w-[560px]"
         data-testid="qa-drawer"
       >
         {mode === "new" && props.newRow ? (

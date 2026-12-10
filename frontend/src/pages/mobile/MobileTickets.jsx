@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchQaFindings } from "@/lib/api";
 import {
-  QA_DEVELOPER_ROLES,
+  qaCanDev,
+  qaCanRetest,
   QA_KATEGORI_TONE,
   QA_TONE,
 } from "@/lib/constants";
@@ -22,7 +23,8 @@ const FILTERS = [
 export default function MobileTickets() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const isDev = QA_DEVELOPER_ROLES.includes(user?.role);
+  const isDev = qaCanDev(user?.role);
+  const canRetest = qaCanRetest(user?.role);
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -32,7 +34,9 @@ export default function MobileTickets() {
     fetchQaFindings()
       .then(setFindings)
       .catch((requestError) =>
-        setError(requestError?.response?.data?.detail || "Tiket tidak bisa dimuat."),
+        setError(
+          requestError?.response?.data?.detail || "Tiket tidak bisa dimuat.",
+        ),
       )
       .finally(() => setLoading(false));
   }, []);
@@ -56,8 +60,12 @@ export default function MobileTickets() {
   const isNew = (f) => (seen ? isUnseen(f, isDev, user.id, seen) : false);
 
   const count = (key) =>
-    key === "all" ? tickets.length : tickets.filter((t) => t.status.chip === key).length;
-  const shown = tickets.filter((t) => filter === "all" || t.status.chip === filter);
+    key === "all"
+      ? tickets.length
+      : tickets.filter((t) => t.status.chip === key).length;
+  const shown = tickets.filter(
+    (t) => filter === "all" || t.status.chip === filter,
+  );
 
   return (
     <div className="pb-6" data-testid="mobile-tickets">
@@ -102,7 +110,9 @@ export default function MobileTickets() {
               role="button"
               tabIndex={0}
               onClick={() => navigate(`/m/tiket/${f.id}`)}
-              onKeyDown={(e) => e.key === "Enter" && navigate(`/m/tiket/${f.id}`)}
+              onKeyDown={(e) =>
+                e.key === "Enter" && navigate(`/m/tiket/${f.id}`)
+              }
               className={`cursor-pointer rounded-xl bg-white p-3 ${
                 status.key === "ready"
                   ? "border-2 border-orange-400"
@@ -121,11 +131,15 @@ export default function MobileTickets() {
                     </span>
                   )}
                 </span>
-                <span className={`rounded-full px-2 py-0.5 font-semibold ${status.pill}`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-semibold ${status.pill}`}
+                >
                   ● {status.label}
                 </span>
               </div>
-              <div className="mt-1.5 font-semibold text-slate-900">{f.title}</div>
+              <div className="mt-1.5 font-semibold text-slate-900">
+                {f.title}
+              </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
@@ -136,8 +150,10 @@ export default function MobileTickets() {
                 </span>
                 <span>{f.environment}</span>
               </div>
-              <div className="mt-1.5 text-xs text-slate-500">{ticketNote(f)}</div>
-              {status.key === "ready" && !isDev && (
+              <div className="mt-1.5 text-xs text-slate-500">
+                {ticketNote(f)}
+              </div>
+              {status.key === "ready" && canRetest && (
                 <Button
                   className="mt-3 w-full"
                   onClick={(e) => {

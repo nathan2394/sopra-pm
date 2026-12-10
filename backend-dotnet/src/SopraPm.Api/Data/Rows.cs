@@ -3,6 +3,15 @@ namespace SopraPm.Api.Data;
 // Straight mirrors of the dbo.* tables (PascalCase, as the columns are named).
 // The API DTOs in Models/ are the snake_case shapes that go over the wire.
 
+public sealed class ExternalUserRow
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Email { get; init; } = "";
+    public string PasswordHash { get; init; } = "";
+    public long? TelegramId { get; init; }
+}
+
 public sealed class TeamMemberRow
 {
     public int Id { get; init; }

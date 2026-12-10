@@ -7,7 +7,8 @@ import {
   updateTeamMember,
   deleteTeamMember,
 } from "@/lib/api";
-import { ROLES, SYSTEMS } from "@/lib/constants";
+import { ROLES, SYSTEMS, isAdminRole } from "@/lib/constants";
+import { useAuth } from "@/lib/AuthContext";
 import { SystemBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,8 @@ const COLORS = [
 ];
 
 export default function Team() {
+  const { user } = useAuth();
+  const isSuperAdmin = isAdminRole(user?.role);
   const [workload, setWorkload] = useState([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -96,14 +99,18 @@ export default function Team() {
       setOpen(false);
       load();
     } catch (e) {
-      toast.error("Save failed");
+      toast.error(e?.response?.data?.detail || "Save failed");
     }
   };
   const del = async (id, name) => {
     if (!window.confirm(`Remove ${name}?`)) return;
-    await deleteTeamMember(id);
-    toast.success("Removed");
-    load();
+    try {
+      await deleteTeamMember(id);
+      toast.success("Removed");
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Remove failed");
+    }
   };
 
   const toggleArea = (a) => {
@@ -127,13 +134,15 @@ export default function Team() {
           <span className="font-mono font-bold text-slate-900">{workload.length}</span>{" "}
           team members across {Object.keys(byRole).length} roles
         </div>
-        <Button
-          onClick={openCreate}
-          className="rounded-sm bg-[#0033CC] hover:bg-[#0028A3] h-9"
-          data-testid="btn-add-member"
-        >
-          <Plus size={16} weight="bold" className="mr-1" /> Add Member
-        </Button>
+        {isSuperAdmin && (
+          <Button
+            onClick={openCreate}
+            className="rounded-sm bg-[#0033CC] hover:bg-[#0028A3] h-9"
+            data-testid="btn-add-member"
+          >
+            <Plus size={16} weight="bold" className="mr-1" /> Add Member
+          </Button>
+        )}
       </div>
 
       {Object.entries(byRole).map(([role, members]) => (
@@ -161,21 +170,23 @@ export default function Team() {
                     </div>
                     <div className="text-xs text-slate-500">{m.role}</div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => openEdit(m.id)}
-                      className="p-1.5 hover:bg-slate-100 rounded-sm text-slate-500"
-                      data-testid={`edit-member-${m.id}`}
-                    >
-                      <PencilSimple size={14} />
-                    </button>
-                    <button
-                      onClick={() => del(m.id, m.name)}
-                      className="p-1.5 hover:bg-red-50 rounded-sm text-slate-500 hover:text-red-600"
-                    >
-                      <Trash size={14} />
-                    </button>
-                  </div>
+                  {isSuperAdmin && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => openEdit(m.id)}
+                        className="p-1.5 hover:bg-slate-100 rounded-sm text-slate-500"
+                        data-testid={`edit-member-${m.id}`}
+                      >
+                        <PencilSimple size={14} />
+                      </button>
+                      <button
+                        onClick={() => del(m.id, m.name)}
+                        className="p-1.5 hover:bg-red-50 rounded-sm text-slate-500 hover:text-red-600"
+                      >
+                        <Trash size={14} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {m.areas?.length > 0 && (

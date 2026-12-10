@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import UserPicker from "@/components/UserPicker";
 import NexoraLogo, { APP_VERSION } from "@/components/NexoraLogo";
+import { useAuth } from "@/lib/AuthContext";
+import { isAdminRole } from "@/lib/constants";
 import {
   CaretDown,
   ChartLine,
@@ -18,6 +20,7 @@ import {
   VideoCamera,
   X,
   Bug,
+  UserCircle,
 } from "@phosphor-icons/react";
 
 const NAV_GROUPS = [
@@ -133,6 +136,14 @@ const NAV_GROUPS = [
         testId: "nav-team",
         hint: "People, roles and ownership",
       },
+      {
+        to: "/external",
+        label: "External Reporters",
+        icon: UserCircle,
+        testId: "nav-external",
+        hint: "External reporters and their projects",
+        adminOnly: true,
+      },
     ],
   },
 ];
@@ -153,6 +164,7 @@ const TITLES = {
   "/roadmap": "Quarterly Roadmap",
   "/deployments": "Deployments",
   "/team": "Team & Ownership",
+  "/external": "External Reporters",
   "/quality": "QA & Bug Control",
 };
 
@@ -160,6 +172,7 @@ const SIDEBAR_COLLAPSED_KEY = "sopra_pm_sidebar_collapsed";
 
 export default function Layout() {
   const location = useLocation();
+  const { user } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState(() =>
@@ -191,9 +204,11 @@ export default function Layout() {
   };
 
   const onProjectDetail =
-    location.pathname.startsWith("/projects/") && location.pathname !== "/projects";
+    location.pathname.startsWith("/projects/") &&
+    location.pathname !== "/projects";
   const onQualityProject =
-    location.pathname.startsWith("/quality/") && location.pathname !== "/quality";
+    location.pathname.startsWith("/quality/") &&
+    location.pathname !== "/quality";
   const activePath = onProjectDetail ? "/projects" : location.pathname;
   const title = onProjectDetail
     ? "Project Detail"
@@ -201,12 +216,15 @@ export default function Layout() {
       ? "Project QA Workspace"
       : TITLES[location.pathname] || "Nexora Devops";
   const section =
-    NAV_ITEMS.find((item) =>
-      item.to === (onQualityProject ? "/quality" : activePath),
+    NAV_ITEMS.find(
+      (item) => item.to === (onQualityProject ? "/quality" : activePath),
     )?.section || "Project Manager";
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900" data-testid="app-root">
+    <div
+      className="min-h-screen bg-slate-50 text-slate-900"
+      data-testid="app-root"
+    >
       {mobileOpen && (
         <button
           type="button"
@@ -260,35 +278,43 @@ export default function Layout() {
 
                 {expanded && (
                   <div className="space-y-1">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          end={item.to === "/"}
-                          title={collapsed ? item.hint : undefined}
-                          aria-label={collapsed ? item.label : undefined}
-                          data-testid={item.testId}
-                          className={({ isActive }) =>
-                            `flex min-h-10 w-full items-center rounded-xl text-[13px] transition-all duration-150 ${
-                              collapsed
-                                ? "md:justify-center md:px-0"
-                                : "gap-3 px-3"
-                            } gap-3 px-3 ${
-                              isActive
-                                ? "bg-blue-600 font-medium text-white shadow-sm shadow-blue-500/20"
-                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                            }`
-                          }
-                        >
-                          <Icon size={18} weight="duotone" className="shrink-0" />
-                          <span className={collapsed ? "md:hidden" : ""}>
-                            {item.label}
-                          </span>
-                        </NavLink>
-                      );
-                    })}
+                    {group.items
+                      .filter(
+                        (item) => !item.adminOnly || isAdminRole(user?.role),
+                      )
+                      .map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.to === "/"}
+                            title={collapsed ? item.hint : undefined}
+                            aria-label={collapsed ? item.label : undefined}
+                            data-testid={item.testId}
+                            className={({ isActive }) =>
+                              `flex min-h-10 w-full items-center rounded-xl text-[13px] transition-all duration-150 ${
+                                collapsed
+                                  ? "md:justify-center md:px-0"
+                                  : "gap-3 px-3"
+                              } gap-3 px-3 ${
+                                isActive
+                                  ? "bg-blue-600 font-medium text-white shadow-sm shadow-blue-500/20"
+                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                              }`
+                            }
+                          >
+                            <Icon
+                              size={18}
+                              weight="duotone"
+                              className="shrink-0"
+                            />
+                            <span className={collapsed ? "md:hidden" : ""}>
+                              {item.label}
+                            </span>
+                          </NavLink>
+                        );
+                      })}
                   </div>
                 )}
               </div>
@@ -312,13 +338,19 @@ export default function Layout() {
             >
               Active Cycle
             </div>
-            <div className={`font-display font-bold text-slate-800 ${collapsed ? "md:text-[10px]" : "mt-1 text-sm"}`}>
+            <div
+              className={`font-display font-bold text-slate-800 ${collapsed ? "md:text-[10px]" : "mt-1 text-sm"}`}
+            >
               Q3 2026
             </div>
-            <div className={`text-[11px] text-slate-500 ${collapsed ? "md:hidden" : "mt-0.5"}`}>
+            <div
+              className={`text-[11px] text-slate-500 ${collapsed ? "md:hidden" : "mt-0.5"}`}
+            >
               Jul – Sep · 6 sprints
             </div>
-            <div className={`mt-1 text-[10px] text-slate-400 ${collapsed ? "md:hidden" : ""}`}>
+            <div
+              className={`mt-1 text-[10px] text-slate-400 ${collapsed ? "md:hidden" : ""}`}
+            >
               Nexora Devops {APP_VERSION}
             </div>
           </div>

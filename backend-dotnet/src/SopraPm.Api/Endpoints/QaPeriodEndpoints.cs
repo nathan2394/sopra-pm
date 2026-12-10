@@ -8,7 +8,7 @@ namespace SopraPm.Api.Endpoints;
 
 public static class QaPeriodEndpoints
 {
-    private const string Columns = """
+    internal const string Columns = """
         qp.Id, qp.ProjectId, p.Name AS ProjectName, p.Code AS ProjectCode,
         p.Color AS ProjectColor, qp.[Environment], qp.Name, qp.StartDate,
         qp.EndDate, qp.[Status], qp.ClosedAt,

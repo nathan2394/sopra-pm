@@ -30,6 +30,28 @@ public sealed class LoginResponse
     public TeamMemberDto User { get; set; } = new();
 }
 
+public sealed class ExternalRegisterRequest
+{
+    public string Name { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
+}
+
+public sealed class ExternalUserDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Email { get; set; } = "";
+    public bool TelegramLinked { get; set; }
+}
+
+public sealed class ExternalLoginResponse
+{
+    public string AccessToken { get; set; } = "";
+    public string TokenType { get; set; } = "bearer";
+    public ExternalUserDto User { get; set; } = new();
+}
+
 public sealed class TeamMemberCreate
 {
     public required string Name { get; set; }

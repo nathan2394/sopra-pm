@@ -19,6 +19,10 @@ public sealed class AuthService
 {
     private const string Algorithm = SecurityAlgorithms.HmacSha256;
 
+    // Penanda jenis akun di token. Token tanpa klaim ini adalah user internal.
+    public const string KindClaim = "kind";
+    public const string ExternalKind = "external";
+
     private readonly SymmetricSecurityKey _key;
     private readonly int _expireMinutes;
     private readonly JsonWebTokenHandler _handler = new();
@@ -56,19 +60,21 @@ public sealed class AuthService
     }
 
     // ---------------- JWT ----------------
-    public string CreateAccessToken(int subject, string? email, string? role)
+    public string CreateAccessToken(
+        int subject, string? email, string? role, string? kind = null, int? expireMinutes = null)
     {
         var now = DateTime.UtcNow;
         var claims = new List<Claim> { new Claim("sub", subject.ToString()) };
         if (email is not null) claims.Add(new Claim("email", email));
         if (role is not null) claims.Add(new Claim("role", role));
+        if (kind is not null) claims.Add(new Claim(KindClaim, kind));
 
         var descriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
             IssuedAt = now,
             NotBefore = now,
-            Expires = now.AddMinutes(_expireMinutes),
+            Expires = now.AddMinutes(expireMinutes ?? _expireMinutes),
             SigningCredentials = new SigningCredentials(_key, Algorithm),
         };
         return _handler.CreateToken(descriptor);

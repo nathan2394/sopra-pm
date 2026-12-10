@@ -9,7 +9,12 @@ import {
   updateProject,
   deleteProject,
 } from "@/lib/api";
-import { SYSTEMS, PROJECT_STATUSES, PROJECT_COLORS } from "@/lib/constants";
+import {
+  SYSTEMS,
+  PROJECT_STATUSES,
+  PROJECT_COLORS,
+  isAdminRole,
+} from "@/lib/constants";
 import { SystemBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,7 +70,8 @@ const STATUS_COLOR = {
 export default function Projects() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canManagerProject = user?.role === "Super Admin";
+  const isSuperAdmin = isAdminRole(user?.role);
+  const canManageProject = isSuperAdmin;
   const [projects, setProjects] = useState([]);
   const [items, setItems] = useState([]);
   const [team, setTeam] = useState([]);
@@ -141,7 +147,7 @@ export default function Projects() {
       .filter((id) =>
         team.some((m) => m.id === id && m.role?.toLowerCase() === "qa"),
       );
-    if (!controllerIds.length) {
+    if (canManageProject && !controllerIds.length) {
       toast.error("Assign at least one QA controller before saving.");
       return;
     }
@@ -154,8 +160,8 @@ export default function Projects() {
         description: form.description || null,
         system: form.system || null,
         owner_id: form.owner_id || null,
-        qa_controller_ids: controllerIds,
-        member_ids: canManagerProject
+        qa_controller_ids: canManageProject ? controllerIds : undefined,
+        member_ids: canManageProject
           ? (form.member_ids || []).filter((id) =>
               team.some(
                 (m) =>
@@ -166,6 +172,7 @@ export default function Projects() {
       };
       if (editing) {
         await updateProject(editing.id, payload);
+
         toast.success("Project updated");
       } else {
         await createProject(payload);
@@ -184,9 +191,13 @@ export default function Projects() {
       )
     )
       return;
-    await deleteProject(p.id);
-    toast.success("Deleted");
-    load();
+    try {
+      await deleteProject(p.id);
+      toast.success("Deleted");
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Delete failed");
+    }
   };
 
   return (
@@ -198,13 +209,15 @@ export default function Projects() {
           </span>{" "}
           projects · grouping container for multi-phase deliverables
         </div>
-        <Button
-          onClick={openCreate}
-          className="rounded-sm bg-[#0033CC] hover:bg-[#0028A3] h-9"
-          data-testid="btn-add-project"
-        >
-          <Plus size={16} weight="bold" className="mr-1" /> New Project
-        </Button>
+        {canManageProject && (
+          <Button
+            onClick={openCreate}
+            className="rounded-sm bg-[#0033CC] hover:bg-[#0028A3] h-9"
+            data-testid="btn-add-project"
+          >
+            <Plus size={16} weight="bold" className="mr-1" /> New Project
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -255,12 +268,14 @@ export default function Projects() {
                     >
                       <PencilSimple size={14} />
                     </button>
-                    <button
-                      onClick={() => del(p)}
-                      className="p-1.5 hover:bg-red-50 rounded-sm text-slate-500 hover:text-red-600"
-                    >
-                      <Trash size={14} />
-                    </button>
+                    {isSuperAdmin && (
+                      <button
+                        onClick={() => del(p)}
+                        className="p-1.5 hover:bg-red-50 rounded-sm text-slate-500 hover:text-red-600"
+                      >
+                        <Trash size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -408,6 +423,7 @@ export default function Projects() {
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={!canManageProject}
                               onChange={(event) =>
                                 setForm((current) => ({
                                   ...current,
@@ -447,7 +463,16 @@ export default function Projects() {
               </Field>
             </div>
 
-            {canManagerProject &&
+            {canManageProject && (
+              <p className="text-xs text-slate-500 sm:col-span-2">
+                Product Manager otomatis ikut di semua proyek:{" "}
+                {team
+                  .filter((m) => m.role === "Product Manager")
+                  .map((m) => m.name)
+                  .join(", ") || "belum ada"}
+              </p>
+            )}
+            {canManageProject &&
               TEAM_GROUPS.map((group) => {
                 const members = team.filter((m) => m.role === group.role);
                 return (
@@ -503,6 +528,7 @@ export default function Projects() {
                   </div>
                 );
               })}
+
             <Field label="System (default tag)">
               <Select
                 value={form.system || "_none"}

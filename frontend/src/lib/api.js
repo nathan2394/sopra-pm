@@ -45,6 +45,9 @@ client.interceptors.response.use(
 export const login = (email, password) =>
   client.post("/auth/login", { email, password }).then((r) => r.data);
 export const fetchMe = () => client.get("/auth/me").then((r) => r.data);
+// Daftar user eksternal. Pakai axios langsung agar tidak membawa token internal.
+export const registerExternal = (data) =>
+  axios.post(`${API}/external/register`, data).then((r) => r.data);
 
 // Team
 export const fetchTeam = () => client.get("/team").then((r) => r.data);
@@ -86,18 +89,23 @@ export const createBacklogItem = (data) =>
   client.post("/backlog", data).then((r) => r.data);
 export const updateBacklogItem = (id, data, actorId) =>
   client
-    .patch(`/backlog/${id}`, data, { params: actorId ? { actor_id: actorId } : {} })
+    .patch(`/backlog/${id}`, data, {
+      params: actorId ? { actor_id: actorId } : {},
+    })
     .then((r) => r.data);
 export const deleteBacklogItem = (id) =>
   client.delete(`/backlog/${id}`).then((r) => r.data);
 
 // Attachments (images + PDFs, several per backlog item)
-export const attachmentUrl = (attachmentId) => `${API}/attachments/${attachmentId}`;
+export const attachmentUrl = (attachmentId) =>
+  `${API}/attachments/${attachmentId}`;
 export const fetchAttachments = (itemId) =>
   client.get(`/backlog/${itemId}/attachments`).then((r) => r.data);
 export const uploadAttachments = (itemId, files, actorId) => {
   const body = new FormData();
-  Array.from(files).forEach((f) => body.append("files", f, f.name || "pasted.png"));
+  Array.from(files).forEach((f) =>
+    body.append("files", f, f.name || "pasted.png"),
+  );
   return client
     .post(`/backlog/${itemId}/attachments`, body, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -121,7 +129,9 @@ export const fetchQaAttachments = (findingId) =>
   client.get(`/qa-findings/${findingId}/attachments`).then((r) => r.data);
 export const uploadQaAttachments = (findingId, files, actorId) => {
   const body = new FormData();
-  Array.from(files).forEach((f) => body.append("files", f, f.name || "pasted.png"));
+  Array.from(files).forEach((f) =>
+    body.append("files", f, f.name || "pasted.png"),
+  );
   return client
     .post(`/qa-findings/${findingId}/attachments`, body, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -192,9 +202,13 @@ export const deletePresentation = (id) =>
 export const fetchPresentationComments = (presentationId) =>
   client.get(`/presentations/${presentationId}/comments`).then((r) => r.data);
 export const fetchPresentationCommentCounts = (week) =>
-  client.get("/presentations/comment-counts", { params: { week } }).then((r) => r.data);
+  client
+    .get("/presentations/comment-counts", { params: { week } })
+    .then((r) => r.data);
 export const createPresentationComment = (presentationId, data) =>
-  client.post(`/presentations/${presentationId}/comments`, data).then((r) => r.data);
+  client
+    .post(`/presentations/${presentationId}/comments`, data)
+    .then((r) => r.data);
 export const updatePresentationComment = (commentId, data) =>
   client.patch(`/presentation-comments/${commentId}`, data).then((r) => r.data);
 export const deletePresentationComment = (commentId) =>
@@ -205,22 +219,46 @@ export const deletePresentationComment = (commentId) =>
 export const fetchPresentationQa = (presentationId) =>
   client.get(`/presentations/${presentationId}/qa`).then((r) => r.data);
 export const savePresentationQa = (presentationId, items) =>
-  client.put(`/presentations/${presentationId}/qa`, { items }).then((r) => r.data);
+  client
+    .put(`/presentations/${presentationId}/qa`, { items })
+    .then((r) => r.data);
 
 export const fetchPresentationQaCounts = (week) =>
-  client.get("/presentations/qa-counts", { params: { week } }).then((r) => r.data);
+  client
+    .get("/presentations/qa-counts", { params: { week } })
+    .then((r) => r.data);
 // Answering from the dashboard; an empty answer puts the question back to open.
 export const answerPresentationQa = (presentationId, qaId, answer) =>
-  client.patch(`/presentations/${presentationId}/qa/${qaId}`, { answer }).then((r) => r.data);
+  client
+    .patch(`/presentations/${presentationId}/qa/${qaId}`, { answer })
+    .then((r) => r.data);
 
-export const fetchProjects = () =>
-  client.get("/projects").then((r) => r.data);
+export const fetchQaProjects = async () => {
+  const [projects, access] = await Promise.all([
+    fetchProjects(),
+    client.get("/qa-access").then((r) => r.data),
+  ]);
+  if (!access.project_ids) return projects;
+  return projects.filter((p) => access.project_ids.includes(p.id));
+};
+export const fetchProjects = () => client.get("/projects").then((r) => r.data);
 export const createProject = (data) =>
   client.post("/projects", data).then((r) => r.data);
 export const updateProject = (id, data) =>
   client.patch(`/projects/${id}`, data).then((r) => r.data);
 export const deleteProject = (id) =>
   client.delete(`/projects/${id}`).then((r) => r.data);
+// Akses user eksternal per proyek (khusus Super Admin dan PM)
+export const fetchExternalUsers = () =>
+  client.get("/external-users").then((r) => r.data);
+export const fetchProjectExternalMembers = (projectId) =>
+  client.get(`/projects/${projectId}/external-members`).then((r) => r.data);
+export const saveProjectExternalMembers = (projectId, ids) =>
+  client
+    .put(`/projects/${projectId}/external-members`, { external_user_ids: ids })
+    .then((r) => r.data);
+export const unlinkExternalTelegram = (userId) =>
+  client.delete(`/external-users/${userId}/telegram`).then((r) => r.data);
 export const fetchProjectSummary = (id) =>
   client.get(`/projects/${id}/summary`).then((r) => r.data);
 

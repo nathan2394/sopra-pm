@@ -3,12 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { CaretDown } from "@phosphor-icons/react";
 import {
-  fetchProjects,
+  fetchQaProjects,
   fetchQaFindings,
   fetchQaPeriods,
   updateQaFinding,
 } from "@/lib/api";
-import { QA_DEVELOPER_ROLES, QA_KATEGORI_TONE, QA_TONE } from "@/lib/constants";
+import { qaCanRetest, QA_KATEGORI_TONE, QA_TONE } from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { dateOf, statusOf, summarizeProject } from "@/lib/qaScore";
 import { Button } from "@/components/ui/button";
@@ -67,13 +67,13 @@ export default function MobileHome() {
   const [scoreOpen, setScoreOpen] = useState(false);
   const [retestFor, setRetestFor] = useState(null);
   const [busy, setBusy] = useState(false);
-  const canRetest = !QA_DEVELOPER_ROLES.includes(user?.role);
+  const canRetest = qaCanRetest(user?.role);
 
   const load = async () => {
     try {
       const [findingRows, projectRows, periodRows] = await Promise.all([
         fetchQaFindings(),
-        fetchProjects(),
+        fetchQaProjects(),
         fetchQaPeriods(),
       ]);
       setFindings(findingRows);

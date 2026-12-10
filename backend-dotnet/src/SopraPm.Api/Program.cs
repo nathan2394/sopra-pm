@@ -123,6 +123,10 @@ app.MapGroup("/api/public").MapPublicReportEndpoints();
 app.MapGroup("/api/public").MapPublicPresentationCommentEndpoints();
 app.MapGroup("/api/public").MapPublicPresentationQaEndpoints();
 app.MapAuthEndpoints();
+// User eksternal punya grup sendiri, di luar filter token internal.
+app.MapExternalAuthEndpoints();
+app.MapExternalQaEndpoints();
+app.MapBotEndpoints();
 
 // Every other /api/* route requires a valid bearer token.
 var api = app.MapGroup("/api");
@@ -144,6 +148,8 @@ api.MapAdminEndpoints();
 api.MapDashboardEndpoints();
 api.MapQaFindingEndpoints();
 api.MapQaPeriodEndpoints();
+api.MapExternalMemberEndpoints();
+api.MapBotAdminEndpoints();
 
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 

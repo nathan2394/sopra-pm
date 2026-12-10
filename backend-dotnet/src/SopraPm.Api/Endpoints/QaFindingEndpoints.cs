@@ -39,7 +39,7 @@ public static class QaFindingEndpoints
     // Master Kategori & Pengali for the Manajemen Temuan log. Pengali is the weight a
     // finding still at NOK / Blm Retest takes off the log score, so it is resolved here
     // rather than trusted from the client. Usulan and Data are logged but never scored.
-    private static readonly Dictionary<string, int> KategoriPengali = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, int> KategoriPengali = new(StringComparer.Ordinal)
     {
         ["Kosmetik"] = 1,
         ["Minor"] = 2,
@@ -51,7 +51,7 @@ public static class QaFindingEndpoints
 
     // Kategori is the field testers actually pick; Severity is kept in step with it so
     // the severity filters and dashboard metrics carry on working.
-    private static readonly Dictionary<string, string> KategoriSeverity = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> KategoriSeverity = new(StringComparer.Ordinal)
     {
         ["Kosmetik"] = "Low",
         ["Minor"] = "Medium",
@@ -87,6 +87,8 @@ public static class QaFindingEndpoints
 
     public static RouteGroupBuilder MapQaFindingEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/qa-access", async (HttpContext http, Db db) => new {ProjectIds = await ProjectAccess.VisibleProjectIdsAsync(db, http.CurrentUser())});
+        
         api.MapGet("/qa-findings", async (
             int? project_id,
             string? environment,
@@ -126,6 +128,7 @@ public static class QaFindingEndpoints
             var hasKategori = await HasKategoriSchemaAsync(db);
             var hasRetest = await HasRetestSchemaAsync(db);
             var hasAttachments = await HasAttachmentSchemaAsync(db);
+            var hasExternal = await ExternalSchema.ExistsAsync(db);
             if ((!string.IsNullOrWhiteSpace(retest_status)
                     || !string.IsNullOrWhiteSpace(check_status))
                 && !hasRetest)
@@ -135,7 +138,7 @@ public static class QaFindingEndpoints
                 throw ApiException.ServiceUnavailable(
                     "Run database migration 015_qa_finding_kategori.sql before filtering by category.");
             var rows = await db.FetchAllAsync<QaFindingRow>(
-                $"SELECT {ColumnsFor(hasKategori, hasRetest, hasAttachments)}{where} ORDER BY f.FoundAt DESC, f.Id DESC",
+                $"SELECT {ColumnsFor(hasKategori, hasRetest, hasAttachments, hasExternal)}{where} ORDER BY f.FoundAt DESC, f.Id DESC",
                 SqlParams.Positional(values));
             return rows.Select(r => r.ToDto()).ToList();
         });
@@ -209,6 +212,7 @@ public static class QaFindingEndpoints
             if (body.Any(f => f.Key is "check_status" or "check_note"))
                 await ProjectAccess.RequireDevAsync(db, actor, projectId);
             if (body.Any(f => f.Key is not ("check_status" or "check_note")))
+            if (body.Any(f => f.Key is "retest_status" or "retest_note" or "status"))
                 await ProjectAccess.RequireTesterAsync(db, actor, projectId);
 
             var controllerId = ReadInt(body, "qa_controller_id") ?? existing.QaControllerId;
@@ -394,7 +398,21 @@ public static class QaFindingEndpoints
             }
 
             var updated = await FetchFindingAsync(db, findingId);
-            if (checkStatus is not null) notifier.NotifyFindingChecked(updated);
+            // Retest OK pada temuan pelapor eksternal yang sudah tertaut Telegram.
+            if (retestStatus == "OK" && existing.RetestStatus != "OK"
+                && await ExternalSchema.ExistsAsync(db))
+            {
+                var telegramId = await db.FetchOneAsync<long?>(
+                    """
+                    SELECT ex.TelegramId
+                      FROM dbo.QaFindings f 
+                      JOIN dbo.ExternalUsers ex ON ex.Id = f.ReportedByExternalId
+                     WHERE f.Id=@p0
+                    """,
+                    SqlParams.Positional(findingId));
+                if (telegramId is not null)
+                    notifier.NotifyFindingResolved(updated, telegramId.Value);
+            }
             return updated.ToDto();
         });
 
@@ -503,12 +521,12 @@ public static class QaFindingEndpoints
     {
         await RequireBaseSchemaAsync(db);
         return await db.FetchOneAsync<QaFindingRow>(
-            $"SELECT {ColumnsFor(await HasKategoriSchemaAsync(db), await HasRetestSchemaAsync(db), await HasAttachmentSchemaAsync(db))} WHERE f.Id=@p0",
+            $"SELECT {ColumnsFor(await HasKategoriSchemaAsync(db), await HasRetestSchemaAsync(db), await HasAttachmentSchemaAsync(db), await ExternalSchema.ExistsAsync(db))} WHERE f.Id=@p0",
             SqlParams.Positional(findingId))
         ?? throw ApiException.NotFound("QA finding not found");
     }
 
-    private static string ColumnsFor(bool hasKategori, bool hasRetest, bool hasAttachments)
+    private static string ColumnsFor(bool hasKategori, bool hasRetest, bool hasAttachments, bool hasExternal)
     {
         var columns = hasKategori
             ? Columns
@@ -519,6 +537,17 @@ public static class QaFindingEndpoints
             columns = columns.Replace(
                 "(SELECT COUNT(*) FROM dbo.QaFindingAttachments a WHERE a.FindingId = f.Id) AS AttachmentCount,",
                 "0 AS AttachmentCount,");
+        // Setelah 021: temuan yang dilaporkan akun eksternal menampilkan namanya.
+        if (hasExternal)
+            columns = columns
+                .Replace(
+                    "rb.Name AS ReportedByName, rb.Role AS ReportedByRole,",
+                    "COALESCE(rb.Name, ex.Name) AS ReportedByName, " +
+                    "COALESCE(rb.Role, CASE WHEN ex.Id IS NOT NULL THEN 'Eksternal' END) AS ReportedByRole,")
+                .Replace(
+                    "LEFT JOIN dbo.TeamMembers rb ON rb.Id = f.ReportedById",
+                    "LEFT JOIN dbo.TeamMembers rb ON rb.Id = f.ReportedById " +
+                    "LEFT JOIN dbo.ExternalUsers ex ON ex.Id = f.ReportedByExternalId");
         if (hasRetest) return columns;
         // Without 016 the columns are absent, so the joins that read them go too.
         return columns

@@ -34,7 +34,13 @@ export const SYSTEMS = [
 ];
 
 export const PRIORITIES = ["P1", "P2", "P3", "P4"];
-export const STATUSES = ["Backlog", "In Progress", "Pending", "In Review", "Done"];
+export const STATUSES = [
+  "Backlog",
+  "In Progress",
+  "Pending",
+  "In Review",
+  "Done",
+];
 // Tasks (the pieces of work under a backlog item) are either done or not;
 // the five statuses above belong to backlog items only.
 export const TASK_STATUSES = ["Incomplete", "Complete"];
@@ -48,9 +54,21 @@ export const TASK_STATUS_COLORS = {
  * "Completed" and "In Progress". Match the done-ish spellings loosely so a
  * finished task is never miscounted as outstanding.
  */
-const DONE_SPELLINGS = new Set(["complete", "completed", "done", "closed", "selesai"]);
+const DONE_SPELLINGS = new Set([
+  "complete",
+  "completed",
+  "done",
+  "closed",
+  "selesai",
+]);
 export const taskStatus = (s) =>
-  DONE_SPELLINGS.has(String(s || "").trim().toLowerCase()) ? "Complete" : "Incomplete";
+  DONE_SPELLINGS.has(
+    String(s || "")
+      .trim()
+      .toLowerCase(),
+  )
+    ? "Complete"
+    : "Incomplete";
 export const ROLES = [
   "Super Admin",
   "Backend Dev",
@@ -67,7 +85,14 @@ export const QA_ENVIRONMENTS = ["Testing", "Production"];
  * the multiplier again on write, so this copy only drives the "x10" the pill prints.
  * Usulan and Data are logged but never scored, hence x0.
  */
-export const QA_KATEGORI = ["Kosmetik", "Minor", "Mayor", "Fatal", "Usulan", "Data"];
+export const QA_KATEGORI = [
+  "Kosmetik",
+  "Minor",
+  "Mayor",
+  "Fatal",
+  "Usulan",
+  "Data",
+];
 export const QA_KATEGORI_PENGALI = {
   Kosmetik: 1,
   Minor: 2,
@@ -134,12 +159,25 @@ export const QA_KATEGORI_SEVERITY = {
   Usulan: "Low",
   Data: "Low",
 };
-/**
- * Who may log a finding. The design splits the log into a tester side and a
- * developer side and lets only the tester side add temuan, so the engineering
- * roles are read-only on the add form.
- */
-export const QA_DEVELOPER_ROLES = ["Backend Dev", "AI Engineer"];
+// Aturan role QA, sama dengan backend (Auth/ProjectAccess.cs).
+export const SUPER_ADMIN = "Super Admin";
+export const QA_DEVELOPER_ROLES = [
+  "Backend Dev",
+  "AI Engineer",
+  "Product Manager",
+];
+export const QA_TESTER_ROLES = ["QA", "UI/UX"];
+export const qaCanDev = (role) =>
+  role === SUPER_ADMIN || QA_DEVELOPER_ROLES.includes(role);
+export const qaCanTest = (role) =>
+  role === SUPER_ADMIN ||
+  role === "Product Manager" ||
+  QA_TESTER_ROLES.includes(role);
+// Product Manager setara Super Admin.
+export const qaCanRetest = (role) => role === "QA";
+export const isAdminRole = (role) =>
+  role === SUPER_ADMIN || role === "Product Manager";
+
 export const QA_SEVERITIES = ["Critical", "High", "Medium", "Low"];
 export const QA_STATUSES = [
   "Open",

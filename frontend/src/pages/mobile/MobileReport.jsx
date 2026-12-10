@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Camera, Trash, X } from "@phosphor-icons/react";
 import {
   createQaFinding,
-  fetchProjects,
+  fetchQaProjects,
   fetchQaFindings,
   fetchQaPeriods,
   uploadQaAttachments,
 } from "@/lib/api";
 import { compressImages } from "@/lib/compressImage";
-import { QA_KATEGORI_SEVERITY } from "@/lib/constants";
+import { QA_KATEGORI_SEVERITY, qaCanTest } from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,14 +65,15 @@ export default function MobileReport() {
   const galleryRef = useRef(null);
 
   useEffect(() => {
-    Promise.all([fetchProjects(), fetchQaPeriods(), fetchQaFindings()])
+    Promise.all([fetchQaProjects(), fetchQaPeriods(), fetchQaFindings()])
       .then(([projectRows, periodRows, findingRows]) => {
         const active = projectRows.filter((p) => p.status !== "Archived");
         setProjects(active);
         setPeriods(periodRows);
         setFindings(findingRows);
         setForm((current) => {
-          if (current.projectId) return current;
+          if (active.some((p) => String(p.id) === current.projectId))
+            return current;
           let remembered = null;
           try {
             remembered = Number(localStorage.getItem(PROJECT_KEY)) || null;
@@ -203,6 +204,9 @@ export default function MobileReport() {
       setBusy(false);
     }
   };
+
+  // Hanya sisi tester yang boleh membuka form lapor.
+  if (!qaCanTest(user?.role)) return <Navigate to="/m" replace />;
 
   return (
     <div
