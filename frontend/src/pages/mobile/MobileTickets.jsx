@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchQaFindings } from "@/lib/api";
 import {
+  envLabel,
   qaCanDev,
   qaCanRetest,
+  QA_KATEGORI_LABEL,
   QA_KATEGORI_TONE,
   QA_TONE,
 } from "@/lib/constants";
@@ -13,11 +15,11 @@ import { ticketNote, ticketStatus } from "@/components/mobile/ticketUi";
 import { isUnseen, seenRecord } from "@/components/mobile/ticketSeen";
 
 const FILTERS = [
-  ["all", "Semua"],
+  ["all", "All"],
   ["open", "Open"],
-  ["infix", "Diperbaiki"],
-  ["ready", "Siap retest"],
-  ["closed", "Selesai"],
+  ["infix", "In fix"],
+  ["ready", "Ready to retest"],
+  ["closed", "Closed"],
 ];
 
 export default function MobileTickets() {
@@ -35,7 +37,7 @@ export default function MobileTickets() {
       .then(setFindings)
       .catch((requestError) =>
         setError(
-          requestError?.response?.data?.detail || "Tiket tidak bisa dimuat.",
+          requestError?.response?.data?.detail || "Couldn't load findings.",
         ),
       )
       .finally(() => setLoading(false));
@@ -55,7 +57,7 @@ export default function MobileTickets() {
       });
   }, [findings, isDev, user?.id]);
 
-  // One read of the seen-record per render; a ticket is "Baru" until it is opened.
+  // One read of the seen-record per render; a ticket is "New" until it is opened.
   const seen = user?.id ? seenRecord(user.id) : null;
   const isNew = (f) => (seen ? isUnseen(f, isDev, user.id, seen) : false);
 
@@ -71,7 +73,7 @@ export default function MobileTickets() {
     <div className="pb-6" data-testid="mobile-tickets">
       <header className="bg-white px-4 pb-3 pt-6">
         <h1 className="text-xl font-bold text-slate-900">
-          {isDev ? "Tiket" : "Tiket saya"}
+          {isDev ? "Findings" : "My findings"}
         </h1>
         <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
           {FILTERS.map(([key, label]) => (
@@ -98,10 +100,10 @@ export default function MobileTickets() {
           </div>
         )}
         {loading ? (
-          <p className="py-10 text-center text-sm text-slate-400">Memuat…</p>
+          <p className="py-10 text-center text-sm text-slate-400">Loading…</p>
         ) : shown.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-            Belum ada tiket.
+            No findings yet.
           </p>
         ) : (
           shown.map(({ f, status }) => (
@@ -127,7 +129,7 @@ export default function MobileTickets() {
                       data-testid="mobile-new-label"
                       className="ml-2 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
                     >
-                      ● Baru
+                      ● New
                     </span>
                   )}
                 </span>
@@ -146,9 +148,9 @@ export default function MobileTickets() {
                     QA_TONE[QA_KATEGORI_TONE[f.kategori]] || QA_TONE.gray
                   }`}
                 >
-                  {f.kategori}
+                  {QA_KATEGORI_LABEL[f.kategori] || f.kategori}
                 </span>
-                <span>{f.environment}</span>
+                <span>{envLabel(f.environment)}</span>
               </div>
               <div className="mt-1.5 text-xs text-slate-500">
                 {ticketNote(f)}
@@ -161,7 +163,7 @@ export default function MobileTickets() {
                     navigate(`/m/tiket/${f.id}`);
                   }}
                 >
-                  Retest sekarang
+                  Retest now
                 </Button>
               )}
             </div>

@@ -1,19 +1,36 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { CaretDown } from "@phosphor-icons/react";
+import {
+  ArrowRight,
+  CalendarBlank,
+  CaretDown,
+  CheckCircle,
+  ClipboardText,
+  ShieldCheck,
+  Warning,
+  Wrench,
+} from "@phosphor-icons/react";
 import {
   fetchQaProjects,
   fetchQaFindings,
   fetchQaPeriods,
   updateQaFinding,
 } from "@/lib/api";
-import { qaCanRetest, QA_KATEGORI_TONE, QA_TONE } from "@/lib/constants";
+import {
+  envLabel,
+  qaCanRetest,
+  QA_KATEGORI_LABEL,
+  QA_KATEGORI_TONE,
+  QA_TONE,
+} from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { dateOf, statusOf, summarizeProject } from "@/lib/qaScore";
 import { Button } from "@/components/ui/button";
 import RetestActions from "@/components/mobile/RetestActions";
 import ScoreBreakdown from "@/components/mobile/ScoreBreakdown";
+import ScoreRing from "@/components/mobile/ScoreRing";
+import { timeAgo } from "@/components/mobile/ticketUi";
 import {
   Sheet,
   SheetContent,
@@ -24,24 +41,19 @@ import {
 
 const PROJECT_KEY = "qa-mobile-project";
 
-function timeAgo(date) {
-  if (!date) return "";
-  const minutes = Math.max(
-    0,
-    Math.round((Date.now() - date.getTime()) / 60000),
-  );
-  if (minutes < 1) return "baru saja";
-  if (minutes < 60) return `${minutes} mnt lalu`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} jam lalu`;
-  return `${Math.floor(hours / 24)} hari lalu`;
-}
-
-function Stat({ label, value, valueClass }) {
+function Stat({ label, value, valueClass, icon, iconClass }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className={`text-2xl font-semibold tabular-nums ${valueClass}`}>
+    <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-2.5">
+      {/* Tinggi dua baris tetap, supaya angka tiap kartu sejajar. */}
+      <div className="flex min-h-8 items-start gap-1">
+        <span className={`mt-0.5 shrink-0 ${iconClass}`}>{icon}</span>
+        <span className="text-[11px] font-medium leading-4 text-slate-600">
+          {label}
+        </span>
+      </div>
+      <div
+        className={`mt-auto pt-2 text-2xl font-bold tabular-nums ${valueClass}`}
+      >
         {value}
       </div>
     </div>
@@ -64,10 +76,26 @@ export default function MobileHome() {
     }
   });
   const [picking, setPicking] = useState(false);
+  // Tab beranda: "SIT", "Testing" (UAT), "Production", "All", atau null = default.
+  const [picked, setPicked] = useState(null);
   const [scoreOpen, setScoreOpen] = useState(false);
   const [retestFor, setRetestFor] = useState(null);
   const [busy, setBusy] = useState(false);
   const canRetest = qaCanRetest(user?.role);
+  // Titik di avatar: hijau bila perangkat terhubung ke jaringan.
+  const [online, setOnline] = useState(
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
 
   const load = async () => {
     try {
@@ -82,7 +110,7 @@ export default function MobileHome() {
       setError("");
     } catch (requestError) {
       setError(
-        requestError?.response?.data?.detail || "Data tidak bisa dimuat.",
+        requestError?.response?.data?.detail || "Couldn't load data.",
       );
     } finally {
       setLoading(false);
@@ -94,25 +122,41 @@ export default function MobileHome() {
   }, []);
 
   const project = projects.find((p) => p.id === projectId) || projects[0];
-  const uat = project
-    ? periods.find(
-        (p) =>
-          p.project_id === project.id &&
-          p.status === "Active" &&
-          p.environment === "Testing",
-      )
-    : undefined;
-  const uatFindings = uat
-    ? findings.filter((f) => f.qa_period_id === uat.id)
+  const activeOf = (env) =>
+    project
+      ? periods.find(
+          (p) =>
+            p.project_id === project.id &&
+            p.status === "Active" &&
+            p.environment === env,
+        )
+      : undefined;
+  // Tab pertama yang terbuka adalah All.
+  const env = picked ?? "All";
+  const isPeriodTab = env === "SIT" || env === "Testing";
+  const period = isPeriodTab ? activeOf(env) : undefined;
+  const stage = env === "All" ? "All" : envLabel(env);
+  const projectFindings = project
+    ? findings.filter((f) => f.project_id === project.id)
     : [];
-  const sum = summarizeProject(uatFindings);
-  const counts = uatFindings.reduce((acc, f) => {
+  // All = semua temuan proyek (skor sama dengan web); Production = semua temuan
+  // Production; SIT/UAT = temuan periode aktifnya.
+  const shown =
+    env === "All"
+      ? projectFindings
+      : env === "Production"
+        ? projectFindings.filter((f) => f.environment === "Production")
+        : period
+          ? findings.filter((f) => f.qa_period_id === period.id)
+          : [];
+  const sum = summarizeProject(shown);
+  const counts = shown.reduce((acc, f) => {
     const key = statusOf(f).key;
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
-  const rawDays = uat?.end_date
-    ? Math.ceil((new Date(uat.end_date).getTime() - Date.now()) / 86400000)
+  const rawDays = period?.end_date
+    ? Math.ceil((new Date(period.end_date).getTime() - Date.now()) / 86400000)
     : NaN;
   const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
 
@@ -130,6 +174,7 @@ export default function MobileHome() {
 
   const pickProject = (id) => {
     setProjectId(id);
+    setPicked(null);
     try {
       localStorage.setItem(PROJECT_KEY, String(id));
     } catch {
@@ -147,15 +192,15 @@ export default function MobileHome() {
       });
       toast.success(
         value === "OK" || value === "Diluar Lingkup"
-          ? "Temuan ditutup"
+          ? "Finding closed"
           : value === "NOK"
-            ? "Temuan dibuka kembali"
-            : "Status retest disimpan",
+            ? "Finding reopened"
+            : "Retest status saved",
       );
       setRetestFor(null);
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || "Gagal menyimpan.");
+      toast.error(requestError?.response?.data?.detail || "Couldn't save.");
     } finally {
       setBusy(false);
     }
@@ -168,11 +213,32 @@ export default function MobileHome() {
     .slice(0, 2)
     .join("")
     .toUpperCase();
-  const today = new Date().toLocaleDateString("id-ID", {
+  const today = new Date().toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+  // Label status di kartu proyek, mengikuti tab yang dipilih.
+  const statusPill =
+    env === "All"
+      ? { text: "All stages", cls: "bg-slate-100 text-slate-600" }
+      : env === "Production"
+        ? { text: "Lifetime", cls: "bg-blue-50 text-blue-700" }
+        : period
+          ? {
+              text: `${stage} Active${
+                daysLeft === null
+                  ? ""
+                  : daysLeft < 0
+                    ? ` · ${-daysLeft} days overdue`
+                    : ` · ${daysLeft} days left`
+              }`,
+              cls:
+                daysLeft !== null && daysLeft < 0
+                  ? "bg-red-50 text-red-700"
+                  : "bg-green-50 text-green-700",
+            }
+          : { text: `No active ${stage}`, cls: "bg-slate-100 text-slate-500" };
   const pill = (f) =>
     `rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
       QA_TONE[QA_KATEGORI_TONE[f.kategori]] || QA_TONE.gray
@@ -183,14 +249,23 @@ export default function MobileHome() {
       <header className="flex items-center justify-between bg-white px-4 pb-4 pt-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Halo, {firstName}
+            Hi, {firstName}
           </h1>
-          <p className="text-xs text-slate-500">
-            {user?.role || "—"} · {today}
+          <p className="flex items-center gap-1 text-xs text-slate-500">
+            {user?.role || "—"} ·
+            <CalendarBlank size={13} />
+            {today}
           </p>
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
+        <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
           {initials}
+          <span
+            className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${
+              online ? "bg-green-500" : "bg-slate-400"
+            }`}
+            title={online ? "Online" : "Offline"}
+            data-testid="mobile-online-dot"
+          />
         </div>
       </header>
 
@@ -201,10 +276,10 @@ export default function MobileHome() {
           </div>
         )}
         {loading ? (
-          <p className="py-10 text-center text-sm text-slate-400">Memuat…</p>
+          <p className="py-10 text-center text-sm text-slate-400">Loading…</p>
         ) : !project ? (
           <p className="py-10 text-center text-sm text-slate-500">
-            Belum ada aplikasi.
+            No applications yet.
           </p>
         ) : (
           <>
@@ -219,93 +294,133 @@ export default function MobileHome() {
               >
                 {project.code || project.name.slice(0, 2).toUpperCase()}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-slate-900">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span className="truncate font-semibold text-slate-900">
                   {project.name}
                 </span>
-                <span className="block text-xs text-slate-500">
-                  {uat
-                    ? `UAT aktif${
-                        daysLeft === null
-                          ? ""
-                          : daysLeft < 0
-                            ? ` · lewat ${-daysLeft} hari`
-                            : ` · ${daysLeft} hari lagi`
-                      }`
-                    : "Belum ada UAT aktif"}
-                </span>
+                <CaretDown size={14} className="shrink-0 text-slate-400" />
               </span>
-              <CaretDown size={16} className="text-slate-400" />
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusPill.cls}`}
+                data-testid="mobile-stage-pill"
+              >
+                ● {statusPill.text}
+              </span>
             </button>
 
-            <div className="rounded-2xl bg-blue-600 p-4 text-white">
-              <div className="flex items-center justify-between text-sm">
-                <span className="opacity-90">Score aplikasi</span>
+            <div
+              className="grid grid-cols-4 rounded-xl bg-slate-100 p-1"
+              data-testid="mobile-stage-tabs"
+            >
+              {["All", "SIT", "Testing", "Production"].map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setPicked(tab)}
+                  className={`rounded-lg px-1 py-2 text-sm font-semibold ${
+                    env === tab
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                  data-testid={`mobile-stage-${tab}`}
+                >
+                  {envLabel(tab)}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-4 text-white shadow-md">
+              <ScoreRing value={sum.score} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold opacity-90">
+                  Application Score
+                </div>
+                <div className="mt-0.5">
+                  <span className="text-3xl font-bold">
+                    {sum.score ?? "—"}
+                  </span>
+                  {sum.score !== null && (
+                    <span className="ml-1 text-base opacity-80">/ 100</span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs opacity-90">
+                  {sum.total
+                    ? `${sum.score === 100 ? "Perfect score · " : ""}${sum.closed} of ${sum.total} findings closed${
+                        sum.score === 100 ? "" : ` · −${sum.nilai} pts`
+                      }`
+                    : env === "All"
+                      ? "No findings yet"
+                      : `No findings in ${stage} yet`}
+                </p>
                 <button
                   type="button"
                   onClick={() => setScoreOpen(true)}
-                  className="text-xs font-semibold"
+                  className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/40 bg-white/15 px-3 py-1 text-xs font-semibold"
+                  data-testid="mobile-score-details"
                 >
-                  Lihat rincian
+                  View details
+                  <ArrowRight size={12} weight="bold" />
                 </button>
               </div>
-              <div className="mt-1">
-                <span className="text-5xl font-bold">{sum.score ?? "—"}</span>
-                {sum.score !== null && (
-                  <span className="ml-1 text-lg opacity-80">/100</span>
-                )}
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/30">
-                <div
-                  className="h-full rounded-full bg-white"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, sum.score ?? 0))}%`,
-                  }}
-                />
-              </div>
-              <p className="mt-2 text-xs opacity-90">
-                {sum.total
-                  ? `${sum.closed} dari ${sum.total} temuan selesai · −${sum.nilai} poin`
-                  : "Belum ada temuan di UAT ini"}
-              </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <h2 className="text-base font-bold text-slate-900">Findings</h2>
+            <div className="-mt-2 grid grid-cols-4 items-stretch gap-2">
               <Stat
                 label="Open"
                 value={(counts.open || 0) + (counts.reopened || 0)}
                 valueClass="text-red-700"
+                icon={<Warning size={14} weight="fill" />}
+                iconClass="text-red-500"
               />
               <Stat
-                label="Sedang diperbaiki"
+                label="In fix"
                 value={counts.infix || 0}
                 valueClass="text-amber-700"
+                icon={<Wrench size={14} weight="fill" />}
+                iconClass="text-amber-500"
               />
               <Stat
-                label="Siap retest"
+                label="Ready to retest"
                 value={counts.ready || 0}
                 valueClass="text-orange-600"
+                icon={<ShieldCheck size={14} weight="fill" />}
+                iconClass="text-orange-500"
               />
               <Stat
-                label="Selesai"
+                label="Closed"
                 value={counts.closed || 0}
                 valueClass="text-green-700"
+                icon={<CheckCircle size={14} weight="fill" />}
+                iconClass="text-green-500"
               />
             </div>
 
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900">
-                  Perlu kamu retest
+              <div className="mb-2 flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  To Retest
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-600">
                   {toRetest.length}
                 </span>
               </div>
               {toRetest.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-center text-sm text-slate-500">
-                  Tidak ada yang menunggu retest.
-                </p>
+                <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-4">
+                  <ClipboardText
+                    size={40}
+                    weight="light"
+                    className="shrink-0 text-slate-400"
+                  />
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      All caught up
+                    </div>
+                    <p className="text-sm text-slate-500">
+                      Nothing is waiting for retest.
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-3">
                   {toRetest.map((f) => (
@@ -325,18 +440,20 @@ export default function MobileHome() {
                         {f.title}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                        <span className={pill(f)}>{f.kategori}</span>
-                        <span>{f.environment}</span>
+                        <span className={pill(f)}>
+                          {QA_KATEGORI_LABEL[f.kategori] || f.kategori}
+                        </span>
+                        <span>{envLabel(f.environment)}</span>
                       </div>
                       <div className="mt-1.5 text-xs text-slate-500">
-                        {f.check_by_name || "Developer"} · diperbaiki{" "}
+                        {f.check_by_name || "Developer"} · fixed{" "}
                         {timeAgo(dateOf(f.check_at))}
                       </div>
                       <Button
                         className="mt-3 w-full"
                         onClick={() => setRetestFor(f)}
                       >
-                        {canRetest ? "Retest sekarang" : "Lihat"}
+                        {canRetest ? "Retest now" : "View"}
                       </Button>
                     </div>
                   ))}
@@ -350,7 +467,7 @@ export default function MobileHome() {
       <ScoreBreakdown
         open={scoreOpen}
         onOpenChange={setScoreOpen}
-        findings={uatFindings}
+        findings={shown}
         onOpenTicket={(id) => navigate(`/m/tiket/${id}`)}
       />
 
@@ -360,9 +477,9 @@ export default function MobileHome() {
           className="max-h-[80dvh] overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader className="text-left">
-            <SheetTitle>Pilih aplikasi</SheetTitle>
+            <SheetTitle>Select application</SheetTitle>
             <SheetDescription>
-              Skor dan temuan mengikuti aplikasi ini.
+              Score and findings follow this application.
             </SheetDescription>
           </SheetHeader>
           <div className="mt-3 space-y-1">
@@ -403,14 +520,16 @@ export default function MobileHome() {
               <SheetHeader className="text-left">
                 <SheetTitle>{retestFor.title}</SheetTitle>
                 <SheetDescription>
-                  {retestFor.bug_ref} · {retestFor.kategori} ·{" "}
-                  {retestFor.environment}
+                  {retestFor.bug_ref} ·{" "}
+                  {QA_KATEGORI_LABEL[retestFor.kategori] || retestFor.kategori}{" "}
+                  ·{" "}
+                  {envLabel(retestFor.environment)}
                 </SheetDescription>
               </SheetHeader>
               <div className="mt-3 space-y-3 text-sm">
                 <div className="rounded-lg border border-slate-200 p-3">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Laporan
+                    Finding log
                   </div>
                   <p className="mt-1 whitespace-pre-line text-slate-800">
                     {retestFor.description}
@@ -421,7 +540,7 @@ export default function MobileHome() {
                 </div>
                 <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Respon developer
+                    Developer response
                   </div>
                   <p className="mt-1 whitespace-pre-line text-slate-800">
                     {retestFor.check_note || "—"}

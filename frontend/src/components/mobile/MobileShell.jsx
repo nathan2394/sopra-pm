@@ -64,7 +64,7 @@ export default function MobileShell() {
           }
         >
           <House size={22} weight="bold" />
-          Beranda
+          Home
         </NavLink>
 
         <NavLink
@@ -74,7 +74,7 @@ export default function MobileShell() {
           }
         >
           <Ticket size={22} weight="bold" />
-          Tiket
+          Findings
         </NavLink>
 
         {canReport ? (
@@ -82,13 +82,13 @@ export default function MobileShell() {
             <button
               type="button"
               onClick={() => navigate("/m/lapor")}
-              aria-label="Lapor temuan"
+              aria-label="Report finding"
               className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg"
             >
               <Plus size={24} weight="bold" />
             </button>
             <span className="py-1 text-[11px] font-medium text-blue-600">
-              Lapor
+              Report
             </span>
           </div>
         ) : (
@@ -112,7 +112,7 @@ export default function MobileShell() {
               </span>
             )}
           </span>
-          Notifikasi
+          Notifications
         </NavLink>
 
         <button
@@ -121,14 +121,14 @@ export default function MobileShell() {
           className={`${tab} text-slate-400`}
         >
           <User size={22} />
-          Akun
+          Account
         </button>
       </nav>
 
       <Sheet open={accountOpen} onOpenChange={setAccountOpen}>
         <SheetContent side="bottom" className="rounded-t-2xl">
           <SheetHeader className="text-left">
-            <SheetTitle>{user?.name || "Akun"}</SheetTitle>
+            <SheetTitle>{user?.name || "Account"}</SheetTitle>
             <SheetDescription>{user?.role || "—"}</SheetDescription>
           </SheetHeader>
           <div className="mt-4 space-y-2">
@@ -137,7 +137,7 @@ export default function MobileShell() {
               className="w-full"
               onClick={() => navigate("/projects")}
             >
-              Buka versi desktop
+              Open desktop version
             </Button>
             <Button
               className="w-full"
@@ -146,7 +146,7 @@ export default function MobileShell() {
                 navigate("/login");
               }}
             >
-              Keluar
+              Log out
             </Button>
           </div>
         </SheetContent>

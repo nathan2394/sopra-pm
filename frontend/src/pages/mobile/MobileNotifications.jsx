@@ -24,7 +24,10 @@ export default function MobileNotifications() {
     fetchQaFindings()
       .then(setFindings)
       .catch((requestError) =>
-        setError(requestError?.response?.data?.detail || "Notifikasi tidak bisa dimuat."),
+        setError(
+          requestError?.response?.data?.detail ||
+            "Couldn't load notifications.",
+        ),
       )
       .finally(() => setLoading(false));
   }, []);
@@ -41,7 +44,7 @@ export default function MobileNotifications() {
     [findings, isDev, user?.id],
   );
 
-  // version only forces a re-read of the seen-record after "tandai semua dibaca".
+  // version only forces a re-read of the seen-record after "Mark all as read".
   const seen = user?.id ? seenRecord(user.id) : null;
   const unseenCount = seen
     ? items.filter((item) => isUnseen(item.f, isDev, user.id, seen)).length
@@ -50,7 +53,7 @@ export default function MobileNotifications() {
   return (
     <div className="pb-6" data-testid="mobile-notifications" data-v={version}>
       <header className="flex items-center justify-between bg-white px-4 pb-3 pt-6">
-        <h1 className="text-xl font-bold text-slate-900">Notifikasi</h1>
+        <h1 className="text-xl font-bold text-slate-900">Notifications</h1>
         {unseenCount > 0 && (
           <button
             type="button"
@@ -60,7 +63,7 @@ export default function MobileNotifications() {
             }}
             className="text-sm font-semibold text-blue-600"
           >
-            Tandai semua dibaca
+            Mark all as read
           </button>
         )}
       </header>
@@ -72,10 +75,10 @@ export default function MobileNotifications() {
           </div>
         )}
         {loading ? (
-          <p className="py-10 text-center text-sm text-slate-400">Memuat…</p>
+          <p className="py-10 text-center text-sm text-slate-400">Loading…</p>
         ) : items.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-            Belum ada notifikasi.
+            No notifications yet.
           </p>
         ) : (
           items.map(({ f, note }) => {

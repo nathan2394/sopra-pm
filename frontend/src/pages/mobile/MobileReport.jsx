@@ -10,7 +10,13 @@ import {
   uploadQaAttachments,
 } from "@/lib/api";
 import { compressImages } from "@/lib/compressImage";
-import { QA_KATEGORI_SEVERITY, qaCanTest } from "@/lib/constants";
+import {
+  envLabel,
+  QA_ENVIRONMENTS,
+  QA_KATEGORI_LABEL,
+  QA_KATEGORI_SEVERITY,
+  qaCanTest,
+} from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,7 +90,7 @@ export default function MobileReport() {
           return pick ? { ...current, projectId: String(pick.id) } : current;
         });
       })
-      .catch(() => toast.error("Data aplikasi tidak bisa dimuat."));
+      .catch(() => toast.error("Couldn't load application data."));
   }, []);
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
@@ -125,9 +131,9 @@ export default function MobileReport() {
     const ok = [];
     prepared.forEach((file) => {
       if (!ALLOWED.includes(file.type))
-        toast.error(`${file.name}: tipe tidak didukung.`);
+        toast.error(`${file.name}: unsupported file type.`);
       else if (file.size > MAX_BYTES)
-        toast.error(`${file.name}: lebih dari 10 MB.`);
+        toast.error(`${file.name}: larger than 10 MB.`);
       else ok.push(file);
     });
     if (ok.length) setFiles((current) => [...current, ...ok]);
@@ -136,15 +142,15 @@ export default function MobileReport() {
   const saveDraft = () => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
-      toast.success("Draft tersimpan");
+      toast.success("Draft saved");
     } catch {
-      toast.error("Draft tidak bisa disimpan di perangkat ini.");
+      toast.error("Couldn't save the draft on this device.");
     }
   };
 
   const submit = async () => {
     if (!project) {
-      toast.error("Pilih aplikasi dulu.");
+      toast.error("Select an application first.");
       return;
     }
     if (!form.title.trim() || !form.description.trim()) {
@@ -153,7 +159,7 @@ export default function MobileReport() {
     }
     setShowError(false);
     if (!project.qa_controller_ids?.length) {
-      toast.error(`Belum ada QA controller untuk ${project.name}.`);
+      toast.error(`${project.name} has no QA controller yet.`);
       return;
     }
     const period = periods.find(
@@ -164,7 +170,7 @@ export default function MobileReport() {
     );
     if (!period) {
       toast.error(
-        `Belum ada periode ${form.environment === "Testing" ? "UAT" : "Production"} aktif untuk ${project.name}.`,
+        `${project.name} has no active ${envLabel(form.environment)} period.`,
       );
       return;
     }
@@ -185,7 +191,7 @@ export default function MobileReport() {
         try {
           await uploadQaAttachments(created.id, files, user?.id);
         } catch {
-          toast.error("Temuan terkirim, tetapi lampiran gagal diunggah.");
+          toast.error("Finding sent, but the attachments failed to upload.");
         }
       }
       try {
@@ -194,18 +200,18 @@ export default function MobileReport() {
       } catch {
         // Convenience only.
       }
-      toast.success("Temuan terkirim");
+      toast.success("Finding sent");
       navigate("/m");
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Temuan gagal dikirim.",
+        requestError?.response?.data?.detail || "Couldn't send the finding.",
       );
     } finally {
       setBusy(false);
     }
   };
 
-  // Hanya sisi tester yang boleh membuka form lapor.
+  // Only testers may open the report form.
   if (!qaCanTest(user?.role)) return <Navigate to="/m" replace />;
 
   return (
@@ -214,10 +220,10 @@ export default function MobileReport() {
       data-testid="mobile-report"
     >
       <header className="flex items-center justify-between px-4 py-4">
-        <button type="button" onClick={() => navigate("/m")} aria-label="Tutup">
+        <button type="button" onClick={() => navigate("/m")} aria-label="Close">
           <X size={22} />
         </button>
-        <h1 className="text-base font-bold text-slate-900">Lapor temuan</h1>
+        <h1 className="text-base font-bold text-slate-900">Report finding</h1>
         <button
           type="button"
           onClick={saveDraft}
@@ -229,7 +235,7 @@ export default function MobileReport() {
 
       <div className="flex-1 space-y-5 px-4 pb-4">
         <div>
-          <label className={label}>Aplikasi</label>
+          <label className={label}>Application</label>
           <select
             className={field}
             value={form.projectId}
@@ -245,8 +251,8 @@ export default function MobileReport() {
 
         <div>
           <label className={label}>Environment</label>
-          <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-            {["Testing", "Production"].map((env) => (
+          <div className="grid grid-cols-3 rounded-xl bg-slate-100 p-1">
+            {QA_ENVIRONMENTS.map((env) => (
               <button
                 key={env}
                 type="button"
@@ -257,25 +263,25 @@ export default function MobileReport() {
                     : "text-slate-500"
                 }`}
               >
-                {env}
+                {envLabel(env)}
               </button>
             ))}
           </div>
           {form.environment === "Production" && (
             <p className="mt-1.5 text-xs text-slate-500">
-              Production otomatis jadi tiket untuk tim developer{" "}
-              {project?.name || ""}.
+              Production findings go straight to the {project?.name || ""}{" "}
+              developers.
             </p>
           )}
         </div>
 
         <div>
-          <label className={label}>Menu / halaman</label>
+          <label className={label}>Menu</label>
           <Input
             list="mobile-menu-suggestions"
             value={form.title}
             onChange={(e) => set({ title: e.target.value })}
-            placeholder="mis. Login"
+            placeholder="e.g. Login"
             className="h-12 rounded-xl"
             data-testid="mobile-title"
           />
@@ -287,24 +293,24 @@ export default function MobileReport() {
         </div>
 
         <div>
-          <label className={label}>Apa yang terjadi?</label>
+          <label className={label}>Finding log</label>
           <Textarea
             rows={4}
             value={form.description}
             onChange={(e) => set({ description: e.target.value })}
-            placeholder="Jelaskan apa yang terjadi dan apa yang seharusnya terjadi"
+            placeholder="Describe the steps, the actual result and the expected result"
             className="rounded-xl"
             data-testid="mobile-description"
           />
           {showError && (
             <p className="mt-1 text-xs text-red-600">
-              Menu dan penjelasan wajib diisi.
+              Menu and Finding log are required.
             </p>
           )}
         </div>
 
         <div>
-          <label className={label}>Seberapa parah?</label>
+          <label className={label}>Category</label>
           <div className="flex flex-wrap gap-2">
             {CHIPS.map((chip) => (
               <button
@@ -318,14 +324,14 @@ export default function MobileReport() {
                 }`}
               >
                 {form.kategori === chip ? "✓ " : ""}
-                {chip}
+                {QA_KATEGORI_LABEL[chip] || chip}
               </button>
             ))}
           </div>
         </div>
 
         <div>
-          <label className={label}>Screenshot / rekaman</label>
+          <label className={label}>Attachments</label>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
@@ -333,14 +339,14 @@ export default function MobileReport() {
               className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-xs text-slate-500"
             >
               <Camera size={24} />
-              Foto
+              Camera
             </button>
             <button
               type="button"
               onClick={() => galleryRef.current?.click()}
               className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-xs text-slate-500"
             >
-              Galeri
+              Gallery
             </button>
             {files.map((file, index) => (
               <div
@@ -353,7 +359,7 @@ export default function MobileReport() {
                     onClick={() =>
                       setViewing({ name: file.name, url: previews[index] })
                     }
-                    aria-label={`Lihat ${file.name}`}
+                    aria-label={`View ${file.name}`}
                     data-testid="mobile-report-preview"
                     className="h-full w-full"
                   >
@@ -372,7 +378,7 @@ export default function MobileReport() {
                   onClick={() =>
                     setFiles((current) => current.filter((_, i) => i !== index))
                   }
-                  aria-label={`Hapus ${file.name}`}
+                  aria-label={`Remove ${file.name}`}
                   className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white"
                 >
                   <Trash size={12} />
@@ -411,15 +417,15 @@ export default function MobileReport() {
             className="w-full rounded-xl border border-slate-300 px-4 py-3 text-left text-sm font-medium text-blue-600"
           >
             {showSteps
-              ? "− Sembunyikan langkah langkah"
-              : "+ Tambah langkah langkah (opsional)"}
+              ? "− Hide steps to reproduce"
+              : "+ Add steps to reproduce (optional)"}
           </button>
           {showSteps && (
             <Textarea
               rows={4}
               value={form.steps}
               onChange={(e) => set({ steps: e.target.value })}
-              placeholder={"1. Buka halaman …\n2. Klik …"}
+              placeholder={"1. Open the page …\n2. Click …"}
               className="mt-2 rounded-xl"
             />
           )}
@@ -433,13 +439,13 @@ export default function MobileReport() {
           disabled={busy || compressing > 0}
         >
           {busy
-            ? "Mengirim…"
+            ? "Sending…"
             : compressing > 0
-              ? "Memproses gambar…"
-              : "Kirim temuan"}
+              ? "Processing images…"
+              : "Send finding"}
         </Button>
         <p className="mt-2 text-center text-xs text-slate-500">
-          Tiket langsung terlihat oleh tim developer.
+          The finding is visible to the developers right away.
         </p>
       </div>
 

@@ -1,4 +1,5 @@
 import {
+  QA_KATEGORI_LABEL,
   QA_KATEGORI_PENGALI,
   QA_KATEGORI_TONE,
   QA_TONE,
@@ -39,16 +40,17 @@ export default function ScoreBreakdown({
         data-testid="mobile-score-breakdown"
       >
         <SheetHeader className="text-left">
-          <SheetTitle>Rincian skor</SheetTitle>
+          <SheetTitle>Score details</SheetTitle>
           <SheetDescription>
-            Skor mulai dari 100, dikurangi poin tiap temuan yang belum beres.
+            The score starts at 100, minus the points of every unresolved
+            finding.
           </SheetDescription>
         </SheetHeader>
 
         <div className="mt-4 space-y-2">
           {deductions.length === 0 ? (
             <p className="rounded-xl bg-green-50 p-3 text-sm text-green-700">
-              Tidak ada pengurang. Skor penuh.
+              No deductions. Full score.
             </p>
           ) : (
             deductions.map(({ f, points }) => (
@@ -70,7 +72,7 @@ export default function ScoreBreakdown({
                       QA_TONE[QA_KATEGORI_TONE[f.kategori]] || QA_TONE.gray
                     }`}
                   >
-                    {f.kategori}
+                    {QA_KATEGORI_LABEL[f.kategori] || f.kategori}
                   </span>
                 </span>
                 <span className="text-base font-bold tabular-nums text-red-600">
@@ -82,8 +84,8 @@ export default function ScoreBreakdown({
         </div>
 
         <p className="mt-4 text-xs text-slate-500">
-          {sum.closed} dari {sum.total} temuan selesai. Usulan dan Data bernilai
-          0 poin.
+          {sum.closed} of {sum.total} findings closed. Suggestion and Data are
+          worth 0 points.
         </p>
       </SheetContent>
     </Sheet>

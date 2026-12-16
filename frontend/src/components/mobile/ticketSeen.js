@@ -70,9 +70,9 @@ export function unreadCount(findings, isDev, userId) {
 }
 
 const CHECK_TEXT = {
-  Done: "menandai sudah diperbaiki",
-  "In progress": "sedang memperbaiki",
-  Confirm: "meminta konfirmasi",
+  Done: "marked it fixed",
+  "In progress": "is working on it",
+  Confirm: "asks for confirmation",
 };
 
 /** The notification line for a ticket, or null when this role has nothing to notice. */
@@ -83,19 +83,19 @@ export function notificationOf(finding, isDev) {
     const who = finding.check_by_name || "Developer";
     return {
       at,
-      title: `${who} ${CHECK_TEXT[finding.check_status] || "menanggapi"} · ${finding.bug_ref}`,
+      title: `${who} ${CHECK_TEXT[finding.check_status] || "responded"} · ${finding.bug_ref}`,
       body: finding.check_note || finding.title,
     };
   }
   if (statusOf(finding).key === "reopened")
     return {
       at,
-      title: `Tiket ${finding.bug_ref} dibuka kembali`,
+      title: `Finding ${finding.bug_ref} reopened`,
       body: finding.retest_note || finding.title,
     };
   return {
     at,
-    title: `Tiket baru ${finding.bug_ref} dari ${finding.reported_by_name || "tester"}`,
+    title: `New finding ${finding.bug_ref} from ${finding.reported_by_name || "tester"}`,
     body: finding.title,
   };
 }

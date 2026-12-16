@@ -4,8 +4,10 @@ import { toast } from "sonner";
 import { CaretLeft, Check } from "@phosphor-icons/react";
 import { fetchQaFindings, updateQaFinding } from "@/lib/api";
 import {
+  envLabel,
   qaCanDev,
   qaCanRetest,
+  QA_KATEGORI_LABEL,
   QA_KATEGORI_TONE,
   QA_TONE,
 } from "@/lib/constants";
@@ -17,11 +19,11 @@ import { markSeen } from "@/components/mobile/ticketSeen";
 import RetestActions from "@/components/mobile/RetestActions";
 import AttachmentPanel from "@/components/AttachmentPanel";
 
-const STEPS = ["Dilaporkan", "Diperbaiki", "Siap retest", "Selesai"];
+const STEPS = ["Reported", "In fix", "Ready to retest", "Closed"];
 const STEP_INDEX = { open: 0, reopened: 0, infix: 1, ready: 2, closed: 4 };
 
 const fmt = (iso) =>
-  dateOf(iso)?.toLocaleString("id-ID", {
+  dateOf(iso)?.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -42,7 +44,7 @@ export default function MobileTicket() {
     try {
       setFindings(await fetchQaFindings());
     } catch {
-      toast.error("Tiket tidak bisa dimuat.");
+      toast.error("Couldn't load the finding.");
     } finally {
       setLoading(false);
     }
@@ -54,7 +56,7 @@ export default function MobileTicket() {
 
   const f = findings.find((item) => String(item.id) === id);
 
-  // Opening a ticket is what clears its "Baru" marker.
+  // Opening a ticket is what clears its "New" marker.
   useEffect(() => {
     if (f && user?.id) markSeen(user.id, f, isDev);
   }, [f?.id, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -68,28 +70,28 @@ export default function MobileTicket() {
       });
       toast.success(
         value === "OK" || value === "Diluar Lingkup"
-          ? "Tiket ditutup"
+          ? "Finding closed"
           : value === "NOK"
-            ? "Tiket dibuka kembali"
-            : "Status retest disimpan",
+            ? "Finding reopened"
+            : "Retest status saved",
       );
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || "Gagal menyimpan.");
+      toast.error(requestError?.response?.data?.detail || "Couldn't save.");
     } finally {
       setBusy(false);
     }
   };
 
   if (loading)
-    return <p className="py-10 text-center text-sm text-slate-400">Memuat…</p>;
+    return <p className="py-10 text-center text-sm text-slate-400">Loading…</p>;
 
   if (!f)
     return (
       <div className="p-6 text-center text-sm text-slate-500">
-        Tiket tidak ditemukan.
+        Finding not found.
         <Button className="mt-4 w-full" onClick={() => navigate("/m/tiket")}>
-          Kembali
+          Back
         </Button>
       </div>
     );
@@ -109,12 +111,12 @@ export default function MobileTicket() {
         <button
           type="button"
           onClick={() => navigate("/m/tiket")}
-          aria-label="Kembali"
+          aria-label="Back"
         >
           <CaretLeft size={22} />
         </button>
         <h1 className="text-base font-bold text-slate-900">
-          Tiket {f.bug_ref}
+          Finding {f.bug_ref}
         </h1>
       </header>
 
@@ -132,10 +134,10 @@ export default function MobileTicket() {
                 QA_TONE[QA_KATEGORI_TONE[f.kategori]] || QA_TONE.gray
               }`}
             >
-              {f.kategori}
+              {QA_KATEGORI_LABEL[f.kategori] || f.kategori}
             </span>
             <span>
-              {f.project_code || f.project_name} · {f.environment}
+              {f.project_code || f.project_name} · {envLabel(f.environment)}
             </span>
           </div>
         </div>
@@ -195,14 +197,16 @@ export default function MobileTicket() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-3">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Laporan kamu
+            Finding log
           </div>
           <p className="mt-1 whitespace-pre-line text-sm text-slate-800">
             {f.description}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {f.reported_by_name || "—"} · {fmt(f.created_at || f.found_at)}
-            {f.attachment_count > 0 ? ` · ${f.attachment_count} lampiran` : ""}
+            {f.attachment_count > 0
+              ? ` · ${f.attachment_count} attachment${f.attachment_count > 1 ? "s" : ""}`
+              : ""}
           </p>
           {f.attachment_count > 0 && (
             <div className="mt-3">
@@ -214,7 +218,7 @@ export default function MobileTicket() {
 
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Respon developer 🔒
+            Developer response 🔒
           </div>
           {f.check_status ? (
             <>
@@ -235,7 +239,7 @@ export default function MobileTicket() {
             </>
           ) : (
             <p className="mt-1 text-sm text-slate-500">
-              Belum ada respon developer.
+              No developer response yet.
             </p>
           )}
         </div>
