@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner, CheckCircle } from "@phosphor-icons/react";
 import NexoraLogo from "@/components/NexoraLogo";
 import { registerExternal } from "@/lib/api";
+import { TELEGRAM_BOT_URL } from "@/lib/constants";
 
 const labelCls = "text-xs font-mono uppercase tracking-widest text-slate-500";
 
@@ -81,20 +82,24 @@ export default function ExternalRegister() {
               </div>
               <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-600">
                 <li>
-                  Kirim email yang Anda daftarkan ke bot Telegram untuk
-                  menautkan akun.
+                  Buka bot Telegram, lalu kirim email{" "}
+                  <b className="break-all text-slate-900">{email.trim()}</b>{" "}
+                  untuk menautkan akun.
                 </li>
                 <li>
                   Tunggu Super Admin atau PM memilihkan proyek yang bisa Anda
                   akses.
                 </li>
               </ol>
-              <Link
-                to="/login"
+              <a
+                href={TELEGRAM_BOT_URL}
+                target="_blank"
+                rel="noreferrer"
                 className="block rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-blue-700"
-              >
-                Ke halaman login
-              </Link>
+                data-testid="register-open-bot"
+              > 
+                Buka bot Telegram
+              </a>
             </div>
           ) : (
             <>

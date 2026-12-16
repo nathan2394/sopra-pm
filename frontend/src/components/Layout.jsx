@@ -138,7 +138,7 @@ const NAV_GROUPS = [
       },
       {
         to: "/external",
-        label: "External Reporters",
+        label: "Users",
         icon: UserCircle,
         testId: "nav-external",
         hint: "External reporters and their projects",
