@@ -47,36 +47,36 @@ public static class QaPeriodEndpoints
             await RequireSchemaAsync(db);
             await ProjectEndpoints.FetchProjectDtoAsync(db, data.ProjectId);
             await ProjectAccess.RequireTesterAsync(db, http.CurrentUser(), data.ProjectId);
-            if (data.Environment is "Testing")
-            {
-                if (string.IsNullOrWhiteSpace(data.EndDate))
-                    throw ApiException.BadRequest("A UAT period requires an end date.");
-                if (!DateOnly.TryParse(data.StartDate, out var startDate) ||
-                    !DateOnly.TryParse(data.EndDate, out var endDate))
-                    throw ApiException.BadRequest("Use valid UAT start and end dates.");
-                if (endDate < startDate)
-                    throw ApiException.BadRequest("The UAT end date cannot be before its start date.");
-            }
-            else if (data.Environment is "Production")
+            if (data.Environment is "Production")
                 throw ApiException.BadRequest("Production uses its lifetime period and cannot be created again.");
-            else
-                throw ApiException.BadRequest("Environment must be Testing or Production.");
+            if (data.Environment is not ("SIT" or "Testing"))
+                throw ApiException.BadRequest("Environment must be SIT, Testing or Production.");
+
+            var label = data.Environment == "Testing" ? "UAT" : "SIT";
+            if (string.IsNullOrWhiteSpace(data.EndDate))
+                throw ApiException.BadRequest($"A {label} period requires an end date.");
+            if (!DateOnly.TryParse(data.StartDate, out var startDate) ||
+                !DateOnly.TryParse(data.EndDate, out var endDate))
+                throw ApiException.BadRequest($"Use valid {label} start and end dates.");
+            if (endDate < startDate)
+                throw ApiException.BadRequest($"The {label} end date cannot be before its start date.");
 
             var active = await db.FetchOneAsync<int>(
-                "SELECT COUNT(*) FROM dbo.QaProjectPeriods WHERE ProjectId=@p0 AND [Environment]='Testing' AND [Status]='Active'",
-                SqlParams.Positional(data.ProjectId));
+                "SELECT COUNT(*) FROM dbo.QaProjectPeriods WHERE ProjectId=@p0 AND [Environment]=@p1 AND [Status]='Active'",
+                SqlParams.Positional(data.ProjectId, data.Environment));
             if (active > 0)
-                throw ApiException.BadRequest("This project already has an active UAT period.");
+                throw ApiException.BadRequest($"This project already has an active {label} period.");
 
             var id = await db.InsertReturningIdAsync(
                 """
                 INSERT INTO dbo.QaProjectPeriods
                     (ProjectId, [Environment], Name, StartDate, EndDate, [Status])
-                VALUES (@p0, 'Testing', @p1, @p2, @p3, 'Active')
+                VALUES (@p0, @p1, @p2, @p3, @p4, 'Active')
                 """,
                 SqlParams.Positional(
                     data.ProjectId,
-                    string.IsNullOrWhiteSpace(data.Name) ? $"UAT {data.StartDate}" : data.Name.Trim(),
+                    data.Environment,
+                    string.IsNullOrWhiteSpace(data.Name) ? $"{label} {data.StartDate}" : data.Name.Trim(),
                     data.StartDate,
                     data.EndDate));
             return (await FetchPeriodAsync(db, id)).ToDto();
@@ -92,7 +92,7 @@ public static class QaPeriodEndpoints
                 "UPDATE dbo.QaProjectPeriods SET [Status]='Closed', ClosedAt=SYSUTCDATETIME(), UpdatedAt=SYSUTCDATETIME() WHERE Id=@p0 AND [Status]='Active'",
                 SqlParams.Positional(periodId));
             if (affected == 0)
-                throw ApiException.BadRequest("This UAT period is already closed.");
+                throw ApiException.BadRequest("This period is already closed.");
             return (await FetchPeriodAsync(db, periodId)).ToDto();
         });
 

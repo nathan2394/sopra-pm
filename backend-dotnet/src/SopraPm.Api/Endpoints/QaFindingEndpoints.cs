@@ -11,7 +11,7 @@ namespace SopraPm.Api.Endpoints;
 public static class QaFindingEndpoints
 {
     private static readonly HashSet<string> Environments = new(StringComparer.Ordinal)
-        { "Testing", "Production" };
+        { "SIT", "Testing", "Production" };
     private static readonly HashSet<string> Severities = new(StringComparer.Ordinal)
         { "Critical", "High", "Medium", "Low" };
     private static readonly HashSet<string> Priorities = new(StringComparer.Ordinal)
@@ -207,12 +207,13 @@ public static class QaFindingEndpoints
             var actor = http.CurrentUser();
             var existing = await FetchFindingAsync(db, findingId);
             var projectId = existing.ProjectId;
-            // check_status/check_note milik developer, field lain milik tester.
+            // check_* milik developer, retest_* khusus QA, field lain milik tester.
             await ProjectAccess.RequireProjectAsync(db, actor, projectId);
             if (body.Any(f => f.Key is "check_status" or "check_note"))
                 await ProjectAccess.RequireDevAsync(db, actor, projectId);
-            if (body.Any(f => f.Key is not ("check_status" or "check_note")))
-            if (body.Any(f => f.Key is "retest_status" or "retest_note" or "status"))
+            if (body.Any(f => f.Key is "retest_status" or "retest_note"))
+                await ProjectAccess.RequireRetestAsync(db, actor, projectId);
+            if (body.Any(f => f.Key is not ("check_status" or "check_note" or "retest_status" or "retest_note")))
                 await ProjectAccess.RequireTesterAsync(db, actor, projectId);
 
             var controllerId = ReadInt(body, "qa_controller_id") ?? existing.QaControllerId;
@@ -223,7 +224,7 @@ public static class QaFindingEndpoints
             if (body.TryGetPropertyValue("environment", out var environmentNode)
                 && environmentNode?.GetValue<string>() is string environment
                 && !Environments.Contains(environment))
-                throw ApiException.BadRequest("Environment must be Testing or Production.");
+                throw ApiException.BadRequest("Environment must be SIT, Testing or Production.");
             if (body.TryGetPropertyValue("severity", out var severityNode)
                 && severityNode?.GetValue<string>() is string severity
                 && !Severities.Contains(severity))
@@ -431,7 +432,7 @@ public static class QaFindingEndpoints
     private static void ValidateValues(string environment, string severity, string priority, string status)
     {
         if (!Environments.Contains(environment))
-            throw ApiException.BadRequest("Environment must be Testing or Production.");
+            throw ApiException.BadRequest("Environment must be SIT, Testing or Production.");
         if (!Severities.Contains(severity))
             throw ApiException.BadRequest("Severity is invalid.");
         if (!Priorities.Contains(priority))
@@ -450,7 +451,7 @@ public static class QaFindingEndpoints
         Db db, int projectId, string environment, int? periodId)
     {
         if (periodId is null)
-            throw ApiException.BadRequest("Select an active UAT or Production period.");
+            throw ApiException.BadRequest("Select an active SIT, UAT or Production period.");
 
         var valid = await db.FetchOneAsync<int>(
             """
