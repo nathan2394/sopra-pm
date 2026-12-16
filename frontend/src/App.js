@@ -20,6 +20,7 @@ import Projects from "@/pages/Projects";
 import ProjectDetail from "@/pages/ProjectDetail";
 import QaFindings from "@/pages/QaFindings";
 import ExternalReporters from "@/pages/ExternalReporters";
+import ExternalPortal from "@/pages/portal/ExternalPortal";
 
 // cek device mobile
 import useIsMobile from "@/lib/useIsMobile";
@@ -45,6 +46,7 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<ExternalRegister />} />
+          <Route path="/portal" element={<ExternalPortal />} />
           {/* Shared with management: no sign-in, no navigation chrome. */}
           <Route path="/report/weekly" element={<PublicWeeklyReport />} />
           <Route element={<ProtectedRoute />}>

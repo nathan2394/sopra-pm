@@ -234,11 +234,11 @@ public static class AttachmentEndpoints
     /// </summary>
     internal static async Task RequireAttachmentSchemaAsync(Db db)
     {
-        var ready = await db.FetchOneAsync<int>(
+        var ready = await SchemaCache.CheckAsync(db,
             """
             SELECT CASE WHEN OBJECT_ID('dbo.QaFindingAttachments', 'U') IS NULL
                         THEN 0 ELSE 1 END
-            """) == 1;
+            """);
         if (!ready)
             throw ApiException.ServiceUnavailable(
                 "Run database migration 017_qa_finding_attachments.sql before using lampiran.");

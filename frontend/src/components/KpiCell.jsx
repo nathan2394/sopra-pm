@@ -1,6 +1,7 @@
 /**
  * Satu kolom di strip KPI: label + ikon, angka besar, keterangan.
- * Dipakai di /quality, /quality/:id, dan /external.
+ * Dipakai di /quality, /quality/:id, /external, dan /portal.
+ * Dengan onClick, kolom menjadi tombol; active menandai filter yang sedang aktif.
  */
 export default function KpiCell({
   label,
@@ -12,11 +13,23 @@ export default function KpiCell({
   aside,
   hint,
   className = "",
+  onClick,
+  active = false,
 }) {
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className={`min-w-0 px-5 py-1 ${className}`}>
+    <Tag
+      {...(onClick && { type: "button", onClick, "aria-pressed": active })}
+      className={`min-w-0 px-5 py-1 ${onClick ? "group text-left" : ""} ${className}`}
+    >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[13px] font-medium text-slate-600">
+        <span
+          className={`truncate text-[13px] font-medium ${
+            active
+              ? "text-blue-700 underline underline-offset-4"
+              : "text-slate-600 group-hover:text-blue-700"
+          }`}
+        >
           {label}
         </span>
         <span
@@ -41,6 +54,6 @@ export default function KpiCell({
       {hint && (
         <div className="mt-1 truncate text-xs text-slate-500">{hint}</div>
       )}
-    </div>
+    </Tag>
   );
 }

@@ -7,6 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@phosphor-icons/react";
 import NexoraLogo from "@/components/NexoraLogo";
+import {
+  clearExternalToken,
+  externalLogin,
+  getExternalToken,
+} from "@/lib/externalApi";
 
 export default function Login() {
   const { login, isAuthenticated, loading: authLoading } = useAuth();
@@ -16,6 +21,8 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  if (getExternalToken()) return <Navigate to="/portal" replace />;
 
   if (!authLoading && isAuthenticated) {
     const to = location.state?.from?.pathname || "/";
@@ -31,9 +38,18 @@ export default function Login() {
     }
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
-      toast.success("Welcome back");
-      navigate(location.state?.from?.pathname || "/", { replace: true });
+      try {
+        await login(email.trim(), password);
+        clearExternalToken();
+        toast.success("Welcome back");
+        navigate(location.state?.from?.pathname || "/", { replace: true });
+      } catch (err) {
+        if (err?.response?.status !== 401) throw err;
+        // Bukan akun internal: coba sebagai user eksternal.
+        await externalLogin(email.trim(), password);
+        toast.success("Welcome back");
+        navigate("/portal", { replace: true });
+      }
     } catch (err) {
       const msg =
         err?.response?.status === 401

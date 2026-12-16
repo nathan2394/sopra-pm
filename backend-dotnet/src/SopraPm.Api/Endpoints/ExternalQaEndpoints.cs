@@ -8,8 +8,8 @@ using SopraPm.Api.Models;
 namespace SopraPm.Api.Endpoints;
 
 /// <summary>
-/// Endpoint baca-saja QA & Bugs untuk user eksternal. Daftar temuan terlihat untuk
-/// semua proyek miliknya; detail dan lampiran hanya untuk temuan yang ia laporkan.
+/// Endpoint QA & Bugs untuk user eksternal. Daftar temuan UAT dan Production terlihat
+/// untuk semua proyek miliknya; detail dan lampiran hanya untuk temuan yang ia laporkan.
 /// </summary>
 public static class ExternalQaEndpoints
 {
@@ -19,6 +19,7 @@ public static class ExternalQaEndpoints
         public string Name { get; init; } = "";
         public string? Code { get; init; }
         public string Color { get; init; } = "";
+        public bool UatActive { get; init; }
     }
 
     // Sengaja tanpa deskripsi, catatan, dan nama orang.
@@ -37,6 +38,25 @@ public static class ExternalQaEndpoints
         public bool IsMine { get; init; }
     }
 
+    // Detail milik sendiri: tanpa nama dan catatan tim internal.
+    public sealed class ExternalFindingDetailDto
+    {
+        public int Id { get; init; }
+        public string? BugRef { get; init; }
+        public int ProjectId { get; init; }
+        public string? ProjectName { get; init; }
+        public string? Environment { get; init; }
+        public string? Title { get; init; }
+        public string? Description { get; init; }
+        public string? StepsToReproduce { get; init; }
+        public string? ExpectedResult { get; init; }
+        public string? ActualResult { get; init; }
+        public string? Kategori { get; init; }
+        public string? Severity { get; init; }
+        public string? Status { get; init; }
+        public string? FoundAt { get; init; }
+    }
+
     public sealed class ExternalFindingCreate
     {
         public int ProjectId {get; set;}
@@ -46,9 +66,24 @@ public static class ExternalQaEndpoints
         public string? ExpectedResult {get; set;}
         public string? ActualResult {get; set;}
         public string? kategori {get; set;}
+        public string? Environment {get; set;}
     }
     private const int MaxTextLength = 4000;
     private const int MaxAttachmentsPerFinding = 10;
+    private const string VisibleEnvironments = "('Testing','Production')";
+
+    // Sama dengan statusOf di frontend/src/lib/qaScore.js.
+    private const string StatusSql =
+        """
+        CASE
+          WHEN f.RetestStatus IN ('OK','Diluar Lingkup') THEN 'Closed'
+          WHEN f.RetestStatus='NOK' AND ISNULL(f.CheckStatus,'')<>'' AND f.RetestAt IS NOT NULL
+               AND (f.CheckAt IS NULL OR f.RetestAt>=f.CheckAt) THEN 'Reopened'
+          WHEN f.CheckStatus='Done' THEN 'Ready to retest'
+          WHEN f.CheckStatus IN ('In progress','Confirm') THEN 'In fix'
+          ELSE 'Open'
+        END
+        """;
 
     private sealed class FileRow
     {
@@ -65,7 +100,11 @@ public static class ExternalQaEndpoints
         ext.MapGet("/projects", async (HttpContext http, Db db) =>
             await db.FetchAllAsync<ExternalProjectDto>(
                 """
-                SELECT p.Id, p.Name, p.Code, p.Color
+                SELECT p.Id, p.Name, p.Code, p.Color,
+                       CAST(CASE WHEN EXISTS (
+                           SELECT 1 FROM dbo.QaProjectPeriods q
+                            WHERE q.ProjectId = p.Id AND q.[Environment]='Testing' AND q.[Status]='Active'
+                       ) THEN 1 ELSE 0 END AS BIT) AS UatActive
                   FROM dbo.ProjectMembers pm
                   JOIN dbo.Projects p ON p.Id = pm.ProjectId
                  WHERE pm.ExternalUserId=@p0
@@ -76,7 +115,11 @@ public static class ExternalQaEndpoints
         ext.MapGet("/qa-periods", async (int? project_id, HttpContext http, Db db) =>
         {
             var ids = await ProjectIdsAsync(db, http.CurrentExternalUser());
-            var filters = new List<string> { ProjectAccess.InClause("qp.ProjectId", ids) };
+            var filters = new List<string>
+            {
+                ProjectAccess.InClause("qp.ProjectId", ids),
+                $"qp.[Environment] IN {VisibleEnvironments}",
+            };
             if (project_id.HasValue) filters.Add($"qp.ProjectId={project_id.Value}");
             var rows = await db.FetchAllAsync<QaPeriodRow>(
                 $"SELECT {QaPeriodEndpoints.Columns} WHERE {string.Join(" AND ", filters)} " +
@@ -89,12 +132,16 @@ public static class ExternalQaEndpoints
         {
             var me = http.CurrentExternalUser();
             var ids = await ProjectIdsAsync(db, me);
-            var filters = new List<string> { ProjectAccess.InClause("f.ProjectId", ids) };
+            var filters = new List<string>
+            {
+                ProjectAccess.InClause("f.ProjectId", ids),
+                $"f.[Environment] IN {VisibleEnvironments}",
+            };
             var values = new List<object?> { me.Id };
             if (project_id.HasValue) filters.Add($"f.ProjectId={project_id.Value}");
             if (!string.IsNullOrWhiteSpace(status))
             {
-                filters.Add($"f.[Status]={SqlParams.Name(values.Count)}");
+                filters.Add($"{StatusSql}={SqlParams.Name(values.Count)}");
                 values.Add(status);
             }
             if (!string.IsNullOrWhiteSpace(environment))
@@ -105,7 +152,7 @@ public static class ExternalQaEndpoints
             return await db.FetchAllAsync<ExternalFindingListDto>(
                 $"""
                 SELECT f.Id, f.BugRef, f.ProjectId, p.Name AS ProjectName, f.[Environment],
-                       f.Title, f.Kategori, f.Severity, f.[Status], f.FoundAt,
+                       f.Title, f.Kategori, f.Severity, {StatusSql} AS [Status], f.FoundAt,
                        CASE WHEN f.ReportedByExternalId=@p0 THEN 1 ELSE 0 END AS IsMine
                   FROM dbo.QaFindings f
                   JOIN dbo.Projects p ON p.Id = f.ProjectId
@@ -118,7 +165,7 @@ public static class ExternalQaEndpoints
         ext.MapGet("/qa-findings/{findingId:int}", async (int findingId, HttpContext http, Db db) =>
         {
             await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
-            return (await QaFindingEndpoints.FetchFindingAsync(db, findingId)).ToDto();
+            return await DetailAsync(db, findingId);
         });
 
         ext.MapGet("/qa-findings/{findingId:int}/attachments", async (
@@ -139,16 +186,18 @@ public static class ExternalQaEndpoints
         ext.MapGet("/qa-attachments/{attachmentId:int}", async (
             int attachmentId, HttpContext http, Db db) =>
         {
-            var findingId = await db.FetchOneAsync<int?>(
-                "SELECT FindingId FROM dbo.QaFindingAttachments WHERE Id=@p0",
-                SqlParams.Positional(attachmentId))
-                ?? throw ApiException.NotFound("Attachment not found");
-            await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
-
+            // Syarat akses sama dengan RequireOwnFindingAsync, digabung supaya satu query.
             await using var conn = new SqlConnection(db.ConnectionString);
             var row = await conn.QueryFirstOrDefaultAsync<FileRow>(
-                "SELECT [Name], ContentType, [Data] FROM dbo.QaFindingAttachments WHERE Id=@p0",
-                SqlParams.Positional(attachmentId));
+                """
+                SELECT a.[Name], a.ContentType, a.[Data]
+                  FROM dbo.QaFindingAttachments a
+                  JOIN dbo.QaFindings f ON f.Id = a.FindingId AND f.ReportedByExternalId=@p0
+                 WHERE a.Id=@p1
+                   AND EXISTS (SELECT 1 FROM dbo.ProjectMembers pm
+                                WHERE pm.ProjectId = f.ProjectId AND pm.ExternalUserId=@p0)
+                """,
+                SqlParams.Positional(http.CurrentExternalUser().Id, attachmentId));
             if (row?.Data is null) throw ApiException.NotFound("Attachment not found");
             return Results.File(row.Data, row.ContentType ?? "application/octet-stream");
         });
@@ -248,15 +297,24 @@ public static class ExternalQaEndpoints
                 SqlParams.Positional(data.ProjectId))
                 ?? throw ApiException.BadRequest("Proyek ini belum punya QA controller.");
 
+            var environment = (data.Environment ?? "").Trim().ToLowerInvariant() switch
+            {
+                "" or "production" => "Production",
+                "uat" or "testing" => "Testing",
+                _ => throw ApiException.BadRequest("Environment harus UAT atau Production.")
+            };
+
             var periodId = await db.FetchOneAsync<int?>(
                 """
                 SELECT TOP 1 Id
                   FROM dbo.QaProjectPeriods
-                 WHERE ProjectId=@p0 AND [Environment]='Production' AND [Status]='Active'
+                 WHERE ProjectId=@p0 AND [Environment]=@p1 AND [Status]='Active'
                  ORDER BY Id
                 """,
-                SqlParams.Positional(data.ProjectId))
-                ?? throw ApiException.BadRequest("Proyek ini belum punya periode Production.");
+                SqlParams.Positional(data.ProjectId, environment))
+                ?? throw ApiException.BadRequest(environment == "Testing"
+                    ? "UAT proyek ini sedang tidak aktif."
+                    : "Proyek ini belum punya periode Production.");
 
             var findingId = await db.TransactionAsync(async (conn, transaction) =>
             {
@@ -269,7 +327,7 @@ public static class ExternalQaEndpoints
                         QaControllerId, ReportedByExternalId
                     )
                     VALUES (
-                        @p0, @p1, @p2, 'Production', @p3, @p4,
+                        @p0, @p1, @p2, @p13, @p3, @p4,
                         @p5, @p6, @p7,
                         @p10, @p11, @p12, 'P3', 'Open',
                         @p8, @p9
@@ -278,7 +336,7 @@ public static class ExternalQaEndpoints
                     """,
                     SqlParams.Positional(
                         $"TMP-{Guid.NewGuid():N}"[..20], data.ProjectId, periodId, title,
-                        description, steps, expected, actual, controllerId, me.Id, kategori, pengali, severity),
+                        description, steps, expected, actual, controllerId, me.Id, kategori, pengali, severity, environment),
                     transaction);
                 if (newId is null)
                     throw new InvalidOperationException("QA finding insert did not return an id");
@@ -289,7 +347,7 @@ public static class ExternalQaEndpoints
                     transaction);
                 return newId.Value;
             });
-            return (await QaFindingEndpoints.FetchFindingAsync(db, findingId)).ToDto();
+            return await DetailAsync(db, findingId);
         });
     }
 
@@ -312,6 +370,35 @@ public static class ExternalQaEndpoints
         if (own == 0) throw ApiException.NotFound("QA finding not found");
     }
    
+    private static async Task<ExternalFindingDetailDto> DetailAsync(Db db, int findingId)
+    {
+        // Tiap query memakai koneksi sendiri, jadi aman dijalankan bersamaan.
+        var findingTask = QaFindingEndpoints.FetchFindingAsync(db, findingId);
+        var statusTask = db.FetchOneAsync<string>(
+            $"SELECT {StatusSql} FROM dbo.QaFindings f WHERE f.Id=@p0",
+            SqlParams.Positional(findingId));
+        await Task.WhenAll(findingTask, statusTask);
+        var f = (await findingTask).ToDto();
+        var status = await statusTask;
+        return new ExternalFindingDetailDto
+        {
+            Id = f.Id,
+            BugRef = f.BugRef,
+            ProjectId = f.ProjectId,
+            ProjectName = f.ProjectName,
+            Environment = f.Environment,
+            Title = f.Title,
+            Description = f.Description,
+            StepsToReproduce = f.StepsToReproduce,
+            ExpectedResult = f.ExpectedResult,
+            ActualResult = f.ActualResult,
+            Kategori = f.Kategori,
+            Severity = f.Severity,
+            Status = status ?? "Open",
+            FoundAt = f.FoundAt,
+        };
+    }
+
     private static string? LimitText(string? value, string label)
     {
         var text = value?.Trim();

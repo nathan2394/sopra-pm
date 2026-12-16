@@ -25,7 +25,7 @@ const fileSize = (bytes) =>
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 /** Files on a paste event. Clipboard screenshots arrive unnamed, so name them. */
-function filesFromPaste(event) {
+export function filesFromPaste(event) {
   return Array.from(event.clipboardData?.files || []).map((file, index) =>
     file.name && file.name !== "image.png"
       ? file

@@ -572,20 +572,20 @@ public static class QaFindingEndpoints
     }
 
     private static async Task<bool> HasAttachmentSchemaAsync(Db db) =>
-        await db.FetchOneAsync<int>(
+        await SchemaCache.CheckAsync(db,
             """
             SELECT CASE WHEN OBJECT_ID('dbo.QaFindingAttachments', 'U') IS NULL
                         THEN 0 ELSE 1 END
-            """) == 1;
+            """);
 
     private static async Task<bool> HasRetestSchemaAsync(Db db) =>
-        await db.FetchOneAsync<int>(
+        await SchemaCache.CheckAsync(db,
             """
             SELECT CASE
                 WHEN COL_LENGTH('dbo.QaFindings', 'RetestStatus') IS NULL
                   OR COL_LENGTH('dbo.QaFindings', 'CheckStatus') IS NULL
                 THEN 0 ELSE 1 END
-            """) == 1;
+            """);
 
     private static async Task RequireRetestSchemaAsync(Db db)
     {
@@ -595,13 +595,13 @@ public static class QaFindingEndpoints
     }
 
     private static async Task<bool> HasKategoriSchemaAsync(Db db) =>
-        await db.FetchOneAsync<int>(
+        await SchemaCache.CheckAsync(db,
             """
             SELECT CASE
                 WHEN COL_LENGTH('dbo.QaFindings', 'Kategori') IS NULL
                   OR COL_LENGTH('dbo.QaFindings', 'Pengali') IS NULL
                 THEN 0 ELSE 1 END
-            """) == 1;
+            """);
 
     private static async Task RequireKategoriSchemaAsync(Db db)
     {
@@ -612,14 +612,14 @@ public static class QaFindingEndpoints
 
     private static async Task RequireBaseSchemaAsync(Db db)
     {
-        var ready = await db.FetchOneAsync<int>(
+        var ready = await SchemaCache.CheckAsync(db,
             """
             SELECT CASE
                 WHEN OBJECT_ID('dbo.QaFindings', 'U') IS NULL
                   OR OBJECT_ID('dbo.ProjectQaControllers', 'U') IS NULL
                   OR OBJECT_ID('dbo.QaProjectPeriods', 'U') IS NULL
                 THEN 0 ELSE 1 END
-            """) == 1;
+            """);
         if (!ready)
             throw ApiException.ServiceUnavailable(
                 "QA database migrations are incomplete. Run 013_qa_findings.sql and 014_qa_project_periods.sql.");

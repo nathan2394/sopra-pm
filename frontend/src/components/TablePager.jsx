@@ -26,7 +26,7 @@ export default function TablePager({ page, pages, total, from, to, setPage }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 text-xs text-slate-500">
       <span>
-        Menampilkan {from}–{to} dari {total}
+        Showing {from}–{to} of {total}
       </span>
       <div className="flex items-center gap-2">
         <Button
@@ -35,7 +35,7 @@ export default function TablePager({ page, pages, total, from, to, setPage }) {
           disabled={page === 1}
           onClick={() => setPage(page - 1)}
         >
-          Sebelumnya
+          Previous
         </Button>
         <span>
           {page} / {pages}
@@ -46,7 +46,7 @@ export default function TablePager({ page, pages, total, from, to, setPage }) {
           disabled={page === pages}
           onClick={() => setPage(page + 1)}
         >
-          Berikutnya
+          Next
         </Button>
       </div>
     </div>

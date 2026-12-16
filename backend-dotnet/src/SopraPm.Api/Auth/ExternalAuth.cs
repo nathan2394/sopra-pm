@@ -49,10 +49,10 @@ public sealed class RequireExternalFilter : IEndpointFilter
 public static class ExternalSchema
 {
     public static async Task<bool> ExistsAsync(Db db) =>
-        await db.FetchOneAsync<int>(
+        await SchemaCache.CheckAsync(db,
            """
            SELECT CASE WHEN OBJECT_ID('dbo.ExternalUsers', 'U') IS NULL OR OBJECT_ID('dbo.ProjectMembers', 'U') IS NULL OR COL_LENGTH('dbo.QaFindings', 'ReportedByExternalId') IS NULL THEN 0 ELSE 1 END
-           """) == 1;
+           """);
 
     public static async Task RequireAsync(Db db)
     {

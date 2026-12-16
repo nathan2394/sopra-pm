@@ -100,6 +100,12 @@ export default function ExternalRegister() {
               > 
                 Buka bot Telegram
               </a>
+              <Link
+                to="/login"
+                className="block text-center text-sm text-blue-600 hover:underline"
+              >
+                Masuk ke web
+              </Link>
             </div>
           ) : (
             <>
