@@ -17,6 +17,7 @@ import {
   fetchQaProjects,
   fetchQaPeriods,
   fetchQaFindings,
+  fetchTeam,
   updateQaFinding,
   uploadQaAttachments,
 } from "@/lib/api";
@@ -27,7 +28,9 @@ import {
   qaCanTest,
   qaCanRetest,
   QA_ENVIRONMENTS,
+  envLabel,
   QA_KATEGORI,
+  QA_KATEGORI_LABEL,
   QA_KATEGORI_SEVERITY,
   QA_KATEGORI_TONE,
   QA_RETEST_STATUSES,
@@ -44,11 +47,17 @@ import {
   buildTimeline,
   statusOf,
   summarizeProject,
+  turnCounts,
   turnOf,
 } from "@/lib/qaScore";
 import { useAuth } from "@/lib/AuthContext";
 // import QaDashboard from "@/components/qa/QaDashboard";
 import FindingDrawer from "@/components/FindingDrawer";
+import KpiCell from "@/components/KpiCell";
+import ProjectSummaryDialog, {
+  PersonStack,
+  dateOf,
+} from "@/components/qa/ProjectSummaryDialog";
 import TablePager, { usePagination } from "@/components/TablePager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +81,14 @@ import {
   CaretDown,
   ChartLine,
   Funnel,
+  ArrowLeft,
+  ClockCountdown,
+  DownloadSimple,
+  Flask,
+  Gauge,
+  WarningCircle,
+  CheckCircle,
+  ListChecks,
   Lock,
   MagnifyingGlass,
   MicrosoftExcelLogo,
@@ -84,6 +101,7 @@ import {
 
 /** Sentinels: a Radix Select item cannot carry an empty value. */
 const ALL = "all";
+const NO_PIC = "__no_pic";
 const UNANSWERED = "Belum ditanggapi";
 const emptyFilters = () => ({
   pic: "",
@@ -95,12 +113,14 @@ const emptyFilters = () => ({
   status: "",
 });
 const TURN_LABEL = {
-  dev: "Menunggu Dev",
-  "dev-working": "Dev mengerjakan",
-  retest: "Menunggu Retest QA",
+  dev: "Waiting for Dev",
+  "dev-working": "Dev in progress",
+  retest: "Waiting for QA retest",
   reopened: "Reopened",
 };
-const AGE_LABEL = { "0-3": "0–3 hari", "4-7": "4–7 hari", "8+": "> 7 hari" };
+const AGE_LABEL = { "0-3": "0–3 days", "4-7": "4–7 days", "8+": "> 7 days" };
+// Nilai filter status tetap bahasa Indonesia; ini label tampilannya.
+const STATUS_FILTER_LABEL = { "Perlu dikerjakan": "Needs work" };
 const STATUS_LABELS = [
   "Open",
   "In fix",
@@ -130,6 +150,8 @@ export default function QaFindings() {
   const [findings, setFindings] = useState([]);
   const [projects, setProjects] = useState([]);
   const [periods, setPeriods] = useState([]);
+  const [team, setTeam] = useState([]);
+  const [summaryId, setSummaryId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [environment, setEnvironment] = useState("all");
@@ -144,6 +166,7 @@ export default function QaFindings() {
   const [listSearch, setListSearch] = useState("");
   const [listSegment, setListSegment] = useState("all");
   const [listSort, setListSort] = useState("score");
+  const [listPic, setListPic] = useState(ALL);
   const [tab, setTab] = useState("general");
   const [draft, setDraft] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
@@ -152,6 +175,7 @@ export default function QaFindings() {
   const [highlightId, setHighlightId] = useState(null);
   const [periodDialogOpen, setPeriodDialogOpen] = useState(false);
   const [periodProjectId, setPeriodProjectId] = useState("");
+  const [periodEnv, setPeriodEnv] = useState("Testing");
   const [periodForm, setPeriodForm] = useState({
     name: "",
     start_date: new Date().toISOString().slice(0, 10),
@@ -170,14 +194,17 @@ export default function QaFindings() {
     setLoading(true);
     setError("");
     try {
-      const [findingRows, projectRows, periodRows] = await Promise.all([
-        fetchQaFindings(),
-        fetchQaProjects(),
-        fetchQaPeriods(),
-      ]);
+      const [findingRows, projectRows, periodRows, teamRows] =
+        await Promise.all([
+          fetchQaFindings(),
+          fetchQaProjects(),
+          fetchQaPeriods(),
+          fetchTeam().catch(() => []),
+        ]);
       setFindings(findingRows);
       setProjects(projectRows);
       setPeriods(periodRows);
+      setTeam(teamRows);
     } catch (requestError) {
       const message =
         requestError?.response?.status === 404
@@ -198,7 +225,7 @@ export default function QaFindings() {
   const currentProject = projects.find(
     (project) => project.id === routeProjectId,
   );
-  const logName = currentProject?.name || "Log Temuan";
+  const logName = currentProject?.name || "Findings log";
   const picTest = user?.name || "\u2014";
   const roleSebagai = user?.role || "\u2014";
   // The design splits the log in two: testers own the Pengujian columns,
@@ -244,26 +271,33 @@ export default function QaFindings() {
    */
   const startNewRow = () => {
     if (!canTester) {
-      toast.error("Hanya sisi tester yang bisa menambah temuan.");
+      toast.error("Only testers can add findings.");
       return;
     }
     if (!currentProject) {
-      toast.error("Pilih project lebih dulu.");
+      toast.error("Pick a project first.");
       return;
     }
     if (!currentProject.qa_controller_ids?.length) {
       toast.error(`Assign a QA controller to ${currentProject.name} first.`);
       return;
     }
-    const hasUat = periods.some(
-      (item) =>
-        item.project_id === currentProject.id &&
-        item.environment === "Testing" &&
-        item.status === "Active",
-    );
+    const isActive = (name) =>
+      periods.some(
+        (item) =>
+          item.project_id === currentProject.id &&
+          item.environment === name &&
+          item.status === "Active",
+      );
 
     const env =
-      environment !== "all" ? environment : hasUat ? "Testing" : "Production";
+      environment !== "all"
+        ? environment
+        : isActive("Testing")
+          ? "Testing"
+          : isActive("SIT")
+            ? "SIT"
+            : "Production";
 
     const period = periods.find(
       (item) =>
@@ -273,7 +307,7 @@ export default function QaFindings() {
     );
     if (!period) {
       toast.error(
-        `Start a ${env === "Testing" ? "UAT" : "Production"} period for ${currentProject.name} first.`,
+        `Start a ${envLabel(env)} period for ${currentProject.name} first.`,
       );
       return;
     }
@@ -305,14 +339,14 @@ export default function QaFindings() {
         severity: QA_KATEGORI_SEVERITY[newRow.kategori] || "Medium",
       });
       setNewRow(null);
-      toast.success(`Temuan baru ditambahkan ke ${logName}`);
+      toast.success(`New finding added to ${logName}`);
       if (pendingFiles.length) {
         try {
           if (!created?.id) throw new Error("no id");
           await uploadQaAttachments(created.id, pendingFiles, user?.id);
         } catch {
           toast.error(
-            "Temuan tersimpan, tetapi lampiran gagal diunggah. Tambahkan lagi dari drawer.",
+            "Finding saved, but the attachments failed to upload. Add them again from the drawer.",
           );
         }
       }
@@ -320,7 +354,7 @@ export default function QaFindings() {
       await load();
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Temuan gagal disimpan.",
+        requestError?.response?.data?.detail || "Could not save the finding.",
       );
     }
   };
@@ -337,10 +371,11 @@ export default function QaFindings() {
     }
   };
 
-  const startPeriod = (project) => {
+  const startPeriod = (project, env = "Testing") => {
+    setPeriodEnv(env);
     setPeriodProjectId(String(project.id));
     setPeriodForm({
-      name: `UAT ${new Date().toLocaleDateString("en-GB", {
+      name: `${envLabel(env)} ${new Date().toLocaleDateString("en-GB", {
         day: "2-digit",
         month: "short",
         year: "numeric",
@@ -359,33 +394,35 @@ export default function QaFindings() {
     try {
       await createQaPeriod({
         project_id: Number(periodProjectId),
-        environment: "Testing",
+        environment: periodEnv,
         ...periodForm,
       });
-      toast.success("UAT period started");
+      toast.success(`${envLabel(periodEnv)} period started`);
       setPeriodDialogOpen(false);
       await load();
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Could not start UAT period.",
+        requestError?.response?.data?.detail || `Could not start ${envLabel(periodEnv)} period.`,
       );
     }
   };
 
   const closePeriod = async (period) => {
+    const label = envLabel(period.environment);
     if (
       !window.confirm(
-        `Close ${period.name}? New findings will no longer be added to this UAT period.`,
+        `Close ${period.name}? New findings will no longer be added to this ${label} period.`,
       )
     )
       return;
     try {
       await closeQaPeriod(period.id);
-      toast.success("UAT period closed");
+      toast.success(`${label} period closed`);
       await load();
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Could not close UAT period.",
+        requestError?.response?.data?.detail ||
+          `Could not close ${label} period.`,
       );
     }
   };
@@ -394,7 +431,7 @@ export default function QaFindings() {
     <Dialog open={periodDialogOpen} onOpenChange={setPeriodDialogOpen}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Start UAT period</DialogTitle>
+          <DialogTitle>Start {envLabel(periodEnv)} period</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <Field label="Project">
@@ -443,7 +480,7 @@ export default function QaFindings() {
           <Button variant="outline" onClick={() => setPeriodDialogOpen(false)}>
             Cancel
           </Button>
-          <Button onClick={savePeriod}>Start UAT period</Button>
+          <Button onClick={savePeriod}>Start {envLabel(periodEnv)} period</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -535,71 +572,141 @@ export default function QaFindings() {
     [logFindings],
   );
 
+  const teamMap = useMemo(
+    () => new Map(team.map((member) => [member.id, member])),
+    [team],
+  );
+  const picOf = (project) =>
+    project.owner_id != null ? teamMap.get(project.owner_id) || null : null;
+
   // ---- Project list (/quality): one row per project, numbers from its active UAT.
+  // Proyek arsip ikut dimuat (tab Archived), tapi tidak dihitung di KPI.
   const projectSummaries = useMemo(() => {
     const active = new Map();
     periods.forEach((period) => {
       if (period.status === "Active")
         active.set(`${period.project_id}:${period.environment}`, period);
     });
-    return projects
-      .filter((project) => project.status !== "Archived")
-      .map((project) => {
-        const testing = active.get(`${project.id}:Testing`);
-        const sum = summarizeProject(
-          testing ? findings.filter((f) => f.qa_period_id === testing.id) : [],
+    return projects.map((project) => {
+      const testing = active.get(`${project.id}:Testing`);
+      const sit = active.get(`${project.id}:SIT`);
+      const projectFindings = findings.filter(
+        (f) => f.project_id === project.id,
+      );
+      // Testing findings and Progress: only the active Testing period.
+      const sum = summarizeProject(
+        testing ? findings.filter((f) => f.qa_period_id === testing.id) : [],
+      );
+      // Score: all findings of the project, every environment
+      // (same as /quality/:id).
+      const allSum = summarizeProject(projectFindings);
+      const prodSum = summarizeProject(
+        projectFindings.filter((f) => f.environment === "Production"),
+      );
+      const prodOpen = prodSum.open;
+      // Antrean temuan yang masih open (sama dengan Queue di popup).
+      const turns = turnCounts(
+        projectFindings.filter((f) => statusOf(f).key !== "closed"),
+      );
+      const hasClosed = (env) =>
+        periods.some(
+          (p) =>
+            p.project_id === project.id &&
+            p.environment === env &&
+            p.status === "Closed",
         );
-        const prodOpen = findings.filter(
-          (f) =>
-            f.project_id === project.id &&
-            f.environment === "Production" &&
-            statusOf(f).key !== "closed",
-        ).length;
-        return { project, testing, sum, prodOpen };
-      });
-  }, [findings, periods, projects]);
+      const sitOpen = summarizeProject(
+        projectFindings.filter((f) => f.environment === "SIT"),
+      ).open;
+      return {
+        project,
+        testing,
+        sum,
+        allSum,
+        prodOpen,
+        prodSum,
+        sit,
+        sitOpen,
+        hasClosedSit: hasClosed("SIT"),
+        hasClosedTesting: hasClosed("Testing"),
+        turns,
+        archived: project.status === "Archived",
+        picName:
+          (project.owner_id != null && teamMap.get(project.owner_id)?.name) ||
+          "",
+      };
+    });
+  }, [findings, periods, projects, teamMap]);
+  const activeSummaries = useMemo(
+    () => projectSummaries.filter((row) => !row.archived),
+    [projectSummaries],
+  );
 
   const listCounts = useMemo(
     () => ({
-      all: projectSummaries.length,
-      uat: projectSummaries.filter((r) => r.testing).length,
-      findings: projectSummaries.filter((r) => r.sum.total > 0).length,
-      none: projectSummaries.filter((r) => !r.testing).length,
+      all: activeSummaries.length,
+      sit: activeSummaries.filter((r) => r.sit).length,
+      testing: activeSummaries.filter((r) => r.testing).length,
+      // Setiap proyek otomatis Production (periode lifetime).
+      production: activeSummaries.length,
+      archived: projectSummaries.length - activeSummaries.length,
     }),
-    [projectSummaries],
+    [projectSummaries, activeSummaries],
+  );
+  const listPicOptions = useMemo(
+    () =>
+      [...new Set(activeSummaries.map((r) => r.picName).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [activeSummaries],
   );
 
   const listRows = useMemo(() => {
     const needle = listSearch.trim().toLowerCase();
-    const rows = projectSummaries.filter((row) => {
+    const base =
+      listSegment === "archived"
+        ? projectSummaries.filter((row) => row.archived)
+        : activeSummaries;
+    const rows = base.filter((row) => {
       if (
         needle &&
-        !`${row.project.name} ${row.project.code || ""}`
+        !`${row.project.name} ${row.project.code || ""} ${row.picName}`
           .toLowerCase()
           .includes(needle)
       )
         return false;
-      if (listSegment === "uat") return Boolean(row.testing);
-      if (listSegment === "findings") return row.sum.total > 0;
-      if (listSegment === "none") return !row.testing;
+      if (listPic === NO_PIC && row.picName) return false;
+      if (listPic !== ALL && listPic !== NO_PIC && row.picName !== listPic)
+        return false;
+      if (listSegment === "sit") return Boolean(row.sit);
+      if (listSegment === "testing") return Boolean(row.testing);
       return true;
     });
     const byName = (a, b) => a.project.name.localeCompare(b.project.name);
     return rows.sort((a, b) => {
-      if (listSort === "open") return b.sum.open - a.sum.open || byName(a, b);
+      if (listSort === "open")
+        return b.allSum.open - a.allSum.open || byName(a, b);
       if (listSort === "name") return byName(a, b);
-      const sa = a.sum.score;
-      const sb = b.sum.score;
+      const sa = a.allSum.score;
+      const sb = b.allSum.score;
       if (sa === null && sb === null) return byName(a, b);
       if (sa === null) return 1;
       if (sb === null) return -1;
+      if (listSort === "score-high") return sb - sa || byName(a, b);
       return sa - sb || byName(a, b);
     });
-  }, [projectSummaries, listSearch, listSegment, listSort]);
+  }, [
+    projectSummaries,
+    activeSummaries,
+    listSearch,
+    listSegment,
+    listSort,
+    listPic,
+  ]);
 
   const projectPager = usePagination(
     listRows,
-    `${listSearch}|${listSegment}|${listSort}`,
+    `${listSearch}|${listSegment}|${listSort}|${listPic}`,
   );
   const findingPager = usePagination(
     visible,
@@ -607,23 +714,47 @@ export default function QaFindings() {
   );
 
   const listCards = useMemo(() => {
-    const running = projectSummaries.filter((r) => r.testing);
-    const scored = running.filter((r) => r.sum.score !== null);
+    const running = activeSummaries.filter((r) => r.testing);
+    const scored = activeSummaries.filter((r) => r.allSum.score !== null);
+    const openAll = activeSummaries.reduce((n, r) => n + r.allSum.open, 0);
+    const openProd = activeSummaries.reduce((n, r) => n + r.prodOpen, 0);
+    const openTesting = openAll - openProd;
+    const lowestRow = scored.reduce(
+      (low, r) => (!low || r.allSum.score < low.allSum.score ? r : low),
+      null,
+    );
     return {
+      lowestName: lowestRow?.project.name ?? null,
       running: running.length,
-      open: running.reduce((n, r) => n + r.sum.open, 0),
-      ready: running.reduce((n, r) => n + r.sum.ready, 0),
+      openTesting,
+      openProd,
+      open: openAll,
+      ready: activeSummaries.reduce((n, r) => n + r.allSum.ready, 0),
       scored: scored.length,
       avg: scored.length
         ? Math.round(
-            scored.reduce((n, r) => n + r.sum.score, 0) / scored.length,
+            scored.reduce((n, r) => n + r.allSum.score, 0) / scored.length,
           )
         : null,
       lowest: scored.length
-        ? Math.min(...scored.map((r) => r.sum.score))
+        ? Math.min(...scored.map((r) => r.allSum.score))
         : null,
     };
-  }, [projectSummaries]);
+  }, [activeSummaries]);
+
+  // Hanya user internal: anggota tim proyek + QA controller. Eksternal tidak ikut.
+  const assigneesOf = (project) =>
+    [
+      ...new Set([
+        ...(project.member_ids || []),
+        ...(project.qa_controller_ids || []),
+      ]),
+    ]
+      .map((id) => teamMap.get(id))
+      .filter(Boolean);
+  const summaryRow = summaryId
+    ? projectSummaries.find((row) => row.project.id === summaryId) || null
+    : null;
 
   const exportProjects = () => {
     const flat = (value) =>
@@ -633,24 +764,40 @@ export default function QaFindings() {
     const cell = (value) => `"${flat(value).replace(/"/g, '""')}"`;
     const columns = [
       "Project",
+      "PIC Lead",
+      "Assignee",
+      "SIT",
       "UAT",
       "Closed",
       "Total",
       "Open",
       "Score",
       "Prod open",
+      "Fatal open",
+      "Major open",
+      "Waiting on Dev",
+      "Waiting on QA",
     ];
-    const rows = listRows.map(({ project, testing, sum, prodOpen }) =>
+    const rows = listRows.map(({ project, sit, testing, allSum, prodOpen, turns }) =>
       [
         project.name,
+        picOf(project)?.name ?? "",
+        assigneesOf(project)
+          .map((person) => person.name)
+          .join("; "),
+        sit ? `${sit.start_date} – ${sit.end_date || "open"}` : "No SIT",
         testing
           ? `${testing.start_date} – ${testing.end_date || "open"}`
           : "No UAT",
-        sum.closed,
-        sum.total,
-        sum.open,
-        sum.score ?? "",
+        allSum.closed,
+        allSum.total,
+        allSum.open,
+        allSum.score ?? "",
         prodOpen,
+        allSum.byKategori.Fatal || 0,
+        allSum.byKategori.Mayor || 0,
+        (turns.dev || 0) + (turns["dev-working"] || 0) + (turns.reopened || 0),
+        turns.retest || 0,
       ]
         .map(cell)
         .join(","),
@@ -670,28 +817,12 @@ export default function QaFindings() {
     return <Navigate to="/quality" replace />;
 
   if (!routeProjectId) {
-    const KATEGORI_ORDER = [
-      "Fatal",
-      "Mayor",
-      "Minor",
-      "Kosmetik",
-      "Usulan",
-      "Data",
-    ];
-    const breakdown = (sum) =>
-      [
-        ...KATEGORI_ORDER.filter((k) => sum.byKategori[k]).map(
-          (k) => `${sum.byKategori[k]} ${k.toLowerCase()}`,
-        ),
-        sum.reopened ? `${sum.reopened} reopened` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ");
     const segments = [
-      ["all", `Semua (${listCounts.all})`],
-      ["uat", `UAT aktif (${listCounts.uat})`],
-      ["findings", `Ada temuan (${listCounts.findings})`],
-      ["none", `Belum UAT (${listCounts.none})`],
+      ["all", `All (${listCounts.all})`],
+      ["sit", `SIT (${listCounts.sit})`],
+      ["testing", `UAT (${listCounts.testing})`],
+      ["production", `Production (${listCounts.production})`],
+      ["archived", `Archived (${listCounts.archived})`],
     ];
     return (
       <div className="space-y-5" data-testid="qa-project-list">
@@ -701,7 +832,13 @@ export default function QaFindings() {
               QA &amp; Bug Control
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              Projects with an active UAT and open findings appear first.
+              {{
+                score: "Lowest score first",
+                "score-high": "Highest score first",
+                open: "Most open findings first",
+                name: "Sorted by name",
+              }[listSort] || ""}{" "}
+              • Monitoring project health and UAT cycles.
             </p>
           </div>
           <Button
@@ -709,43 +846,74 @@ export default function QaFindings() {
             onClick={exportProjects}
             data-testid="qa-export-projects"
           >
-            Export
+            <DownloadSimple size={16} />
+            Export Data
           </Button>
         </section>
 
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <ScoreTile
-            label="UAT running"
+        {/* Dashboard */}
+        {/* <section
+          className="grid grid-cols-2 gap-y-4 lg:grid-cols-4 lg:divide-x lg:divide-slate-200"
+          data-testid="qa-kpi-strip"
+        >
+          <KpiCell
+            label="Projects in UAT"
+            className="pl-0"
+            icon={<Flask size={16} />}
+            iconClass="bg-blue-50 text-blue-600"
             value={listCards.running}
-            hint={`of ${listCounts.all} projects`}
+            suffix={`/ ${listCounts.all}`}
+            hint={
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {listCards.running} Active
+              </span>
+            }
           />
-          <ScoreTile
-            label="Open findings"
+          <KpiCell
+            label="Open Findings"
+            icon={<WarningCircle size={16} />}
+            iconClass="bg-amber-50 text-amber-600"
             value={listCards.open}
-            valueClass="text-red-700"
-            hint="across all UAT"
+            hint={`${listCards.openTesting} UAT ·${listCards.openProd} Production`}
           />
-          <ScoreTile
-            label="Ready to retest"
+          <KpiCell
+            label="Ready to Retest"
+            className="pl-0 lg:pl-5"
+            icon={<ClockCountdown size={16} />}
+            iconClass="bg-blue-50 text-blue-600"
             value={listCards.ready}
-            valueClass="text-amber-700"
-            hint="waiting for QA"
+            hint="Waiting for QA · Retest queue"
           />
-          <ScoreTile
-            label="Avg score"
+          <KpiCell
+            label="Average Quality Score"
+            icon={<Gauge size={16} />}
+            iconClass="bg-slate-100 text-slate-600"
             value={listCards.avg ?? "—"}
             valueClass={
-              listCards.avg === null
-                ? "text-slate-400"
-                : nilaiAkhirTone(listCards.avg)
+              listCards.avg === null ? "text-slate-400" : "text-slate-900"
+            }
+            suffix={listCards.avg === null ? null : "/ 100"}
+            aside={
+              listCards.avg !== null && <ScoreGauge value={listCards.avg} />
             }
             hint={
-              listCards.avg === null
-                ? "belum ada UAT dinilai"
-                : `${listCards.scored} UAT dinilai · terendah ${listCards.lowest}`
+              listCards.avg === null ? (
+                "No scored projects yet"
+              ) : (
+                <>
+                  Lowest:{" "}
+                  <span
+                    className={`font-semibold ${nilaiAkhirTone(listCards.lowest)}`}
+                  >
+                    {listCards.lowest}
+                  </span>{" "}
+                  ({listCards.lowestName}) · {listCards.scored} scored
+                </>
+              )
             }
           />
-        </section>
+        </section> */}
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative w-[240px] max-w-full">
@@ -756,7 +924,7 @@ export default function QaFindings() {
             <Input
               value={listSearch}
               onChange={(event) => setListSearch(event.target.value)}
-              placeholder="Cari project…"
+              placeholder="Search projects or leads…"
               className="pl-9"
               data-testid="qa-project-search"
             />
@@ -783,9 +951,21 @@ export default function QaFindings() {
               value={listSort}
               onChange={setListSort}
               options={[
-                ["score", "Urutkan: Score terendah"],
-                ["open", "Urutkan: Open terbanyak"],
-                ["name", "Urutkan: Nama"],
+                ["score", "Sort: Lowest score"],
+                ["score-high", "Sort: Highest score"],
+                ["open", "Sort: Most open"],
+                ["name", "Sort: Name"],
+              ]}
+            />
+          </div>
+          <div className="w-[180px]">
+            <Filter
+              value={listPic}
+              onChange={setListPic}
+              options={[
+                [ALL, "PIC: All"],
+                ...listPicOptions.map((name) => [name, `PIC: ${name}`]),
+                [NO_PIC, "PIC: None"],
               ]}
             />
           </div>
@@ -811,20 +991,16 @@ export default function QaFindings() {
         ) : (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[56rem] text-[13px]">
+              <table className="w-full min-w-[64rem] text-[13px]">
                 <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Project</th>
-                    <th className="px-3 py-2.5 font-semibold">UAT Period</th>
+                    <th className="px-3 py-2.5 font-semibold">SIT</th>
+                    <th className="px-3 py-2.5 font-semibold">UAT</th>
                     <th className="px-3 py-2.5 font-semibold">Progress</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">
-                      Open findings
-                    </th>
+                    <th className="px-3 py-2.5 font-semibold">Team</th>
                     <th className="px-3 py-2.5 text-right font-semibold">
                       Score
-                    </th>
-                    <th className="px-3 py-2.5 text-right font-semibold">
-                      Prod open
                     </th>
                     <th className="px-3 py-2.5 text-right font-semibold">
                       Action
@@ -838,33 +1014,35 @@ export default function QaFindings() {
                         colSpan={7}
                         className="px-4 py-10 text-center text-sm text-slate-500"
                       >
-                        Tidak ada project yang cocok.
+                        No matching projects.
                       </td>
                     </tr>
                   )}
                   {projectPager.pageRows.map(
-                    ({ project, testing, sum, prodOpen }) => {
-                      const rawDays = testing?.end_date
-                        ? Math.ceil(
-                            (new Date(testing.end_date).getTime() -
-                              Date.now()) /
-                              86400000,
-                          )
-                        : NaN;
-                      const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
-                      const pct = sum.total
-                        ? Math.round((sum.closed / sum.total) * 100)
+                    ({
+                      project,
+                      sit,
+                      testing,
+                      allSum,
+                      hasClosedSit,
+                      hasClosedTesting,
+                      archived,
+                    }) => {
+                      const pic = picOf(project);
+                      const pct = allSum.total
+                        ? Math.round((allSum.closed / allSum.total) * 100)
                         : 0;
                       return (
                         <tr
                           key={project.id}
-                          className="hover:bg-slate-50/70"
+                          className="cursor-pointer hover:bg-slate-50/70"
+                          onClick={() => setSummaryId(project.id)}
                           data-testid={`qa-project-row-${project.id}`}
                         >
                           <td className="px-3 py-2">
                             <button
                               type="button"
-                              onClick={() => openProject(project.id)}
+                              onClick={() => setSummaryId(project.id)}
                               className="flex w-full min-w-0 items-center gap-2.5 text-left"
                               data-testid={`qa-project-open-${project.id}`}
                             >
@@ -877,50 +1055,63 @@ export default function QaFindings() {
                                 {project.code ||
                                   project.name.slice(0, 2).toUpperCase()}
                               </span>
-                              <span className="truncate text-[13px] font-semibold text-slate-900 hover:text-blue-700">
-                                {project.name}
+                              <span className="min-w-0">
+                                <span className="block truncate text-[13px] font-semibold text-slate-900 hover:text-blue-700">
+                                  {project.name}
+                                </span>
+                                {project.qa_controller_ids?.length ? (
+                                  <span className="block text-[11px] text-slate-500">
+                                    {project.qa_controller_ids.length} QA
+                                  </span>
+                                ) : (
+                                  <span className="block text-[11px] font-semibold text-red-600">
+                                    0 QA · needs a QA
+                                  </span>
+                                )}
                               </span>
                             </button>
                           </td>
-                          <td className="px-3 py-2">
-                            {testing ? (
-                              <>
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                  Running
-                                </span>
-                                <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                                  {testing.start_date} –{" "}
-                                  {testing.end_date || "open"}
-                                  {daysLeft !== null && daysLeft <= 7 && (
-                                    <span
-                                      className={`ml-1 font-semibold ${
-                                        daysLeft < 0
-                                          ? "text-red-600"
-                                          : "text-amber-600"
-                                      }`}
-                                    >
-                                      ·{" "}
-                                      {daysLeft < 0
-                                        ? `lewat ${-daysLeft} hari`
-                                        : `${daysLeft} hari lagi`}
-                                    </span>
-                                  )}
-                                </div>
-                              </>
-                            ) : (
+                          {archived ? (
+                            <td colSpan={2} className="px-3 py-2">
                               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
                                 <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                                No UAT
+                                Archived
                               </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2">
-                            {testing ? (
+                            </td>
+                          ) : (
+                            <>
+                              <td className="px-3 py-2">
+                                <PeriodStatus
+                                  period={sit}
+                                  closed={hasClosedSit}
+                                  disabled={!project.qa_controller_ids?.length}
+                                  onStart={
+                                    canTester
+                                      ? () => startPeriod(project, "SIT")
+                                      : undefined
+                                  }
+                                />
+                              </td>
+                              <td className="px-3 py-2">
+                                <PeriodStatus
+                                  period={testing}
+                                  closed={hasClosedTesting}
+                                  disabled={!project.qa_controller_ids?.length}
+                                  onStart={
+                                    canTester
+                                      ? () => startPeriod(project, "Testing")
+                                      : undefined
+                                  }
+                                />
+                              </td>
+                            </>
+                          )}
+                          <td className="px-3 py-2 ">
+                            {allSum.total ? (
                               <div className="w-[120px]">
                                 <div className="text-[11px] text-slate-500">
-                                  {sum.total
-                                    ? `${sum.closed} of ${sum.total} closed`
+                                  {allSum.total
+                                    ? `${allSum.closed} of ${allSum.total} closed`
                                     : "No findings yet"}
                                 </div>
                                 <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
@@ -934,84 +1125,71 @@ export default function QaFindings() {
                               <span className="text-slate-300">—</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right">
-                            {testing ? (
-                              <>
-                                <div
-                                  className={`text-base font-semibold tabular-nums ${
-                                    sum.open ? "text-red-700" : "text-slate-400"
-                                  }`}
-                                >
-                                  {sum.open}
-                                </div>
-                                {sum.open > 0 && (
-                                  <div className="text-[11px] text-slate-500">
-                                    {breakdown(sum)}
-                                  </div>
-                                )}
-                              </>
+                          <td className="px-3 py-2">
+                            {pic ? (
+                              <div className="max-w-[160px] truncate text-[13px] text-slate-700">
+                                {pic.name}
+                              </div>
                             ) : (
-                              <span className="text-slate-300">—</span>
+                              <div className="text-[11px] font-semibold text-red-600">
+                                No PIC
+                              </div>
                             )}
+                            <div className="mt-1">
+                              <PersonStack people={assigneesOf(project)} />
+                            </div>
                           </td>
                           <td className="px-3 py-2 text-right">
-                            {sum.score !== null ? (
+                            {allSum.score !== null ? (
                               <>
                                 <div>
                                   <span
-                                    className={`text-base font-semibold tabular-nums ${nilaiAkhirTone(sum.score)}`}
+                                    className={`text-base font-semibold tabular-nums ${nilaiAkhirTone(allSum.score)}`}
                                   >
-                                    {sum.score}
+                                    {allSum.score}
                                   </span>{" "}
                                   <span className="text-xs text-slate-400">
                                     /100
                                   </span>
                                 </div>
                                 <div className="text-[11px] text-slate-500">
-                                  −{sum.nilai} poin
+                                  −{allSum.nilai} pts
                                 </div>
                               </>
-                            ) : testing ? (
+                            ) : (
                               <>
                                 <div className="text-base text-slate-300">
                                   —
                                 </div>
                                 <div className="text-[11px] text-slate-500">
-                                  belum dinilai
+                                  no findings yet
                                 </div>
                               </>
-                            ) : (
-                              <span className="text-slate-300">—</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {prodOpen}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {testing ? (
+                          <td
+                            className="px-3 py-2 text-right"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {archived ? (
+                              <span className="text-xs text-slate-400">
+                                Archived
+                              </span>
+                            ) : (
                               <Button
                                 variant="outline"
                                 size="sm"
                                 className="h-7 px-3 text-xs"
                                 onClick={() =>
-                                  openProject(project.id, "Testing")
+                                  openProject(
+                                    project.id,
+                                    testing ? "Testing" : sit ? "SIT" : undefined,
+                                  )
                                 }
                                 data-testid={`qa-project-uat-${project.id}`}
                               >
-                                Open findings →
+                                View findings →
                               </Button>
-                            ) : canTester ? (
-                              <Button
-                                size="sm"
-                                className="h-7 px-3 text-xs"
-                                onClick={() => startPeriod(project)}
-                              >
-                                Start UAT
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-slate-400">
-                                Belum ada UAT
-                              </span>
                             )}
                           </td>
                         </tr>
@@ -1025,15 +1203,29 @@ export default function QaFindings() {
           </div>
         )}
         {periodDialog}
+        <ProjectSummaryDialog
+          row={summaryRow}
+          findings={
+            summaryRow
+              ? findings.filter((f) => f.project_id === summaryRow.project.id)
+              : []
+          }
+          pic={summaryRow ? picOf(summaryRow.project) : null}
+          assignees={summaryRow ? assigneesOf(summaryRow.project) : []}
+          onClose={() => setSummaryId(null)}
+          onOpenLog={(id) => openProject(id)}
+        />
       </div>
     );
   }
 
-  const activePeriod = periods.find(
+  const activePeriods = periods.filter(
     (period) =>
       period.project_id === routeProjectId &&
       period.status === "Active" &&
-      period.environment === (environment === "all" ? "Testing" : environment),
+      (environment === "all"
+        ? period.environment !== "Production"
+        : period.environment === environment),
   );
 
   const patchFinding = async (finding, payload, message) => {
@@ -1045,7 +1237,7 @@ export default function QaFindings() {
       toast.success(message);
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Perubahan gagal disimpan.",
+        requestError?.response?.data?.detail || "Could not save the changes.",
       );
     }
   };
@@ -1071,9 +1263,9 @@ export default function QaFindings() {
                         item.id === finding.id ? back : item,
                       ),
                     );
-                    toast.success("Perubahan dibatalkan");
+                    toast.success("Change undone");
                   } catch {
-                    toast.error("Undo gagal.");
+                    toast.error("Undo failed.");
                   }
                 },
               },
@@ -1083,7 +1275,7 @@ export default function QaFindings() {
       return true;
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || "Perubahan gagal disimpan.",
+        requestError?.response?.data?.detail || "Could not save the changes.",
       );
       return false;
     }
@@ -1102,7 +1294,7 @@ export default function QaFindings() {
     });
   if (applied.kategori)
     chips.push({
-      label: `Kategori: ${applied.kategori}`,
+      label: `Category: ${QA_KATEGORI_LABEL[applied.kategori] || applied.kategori}`,
       clear: () => setFilter("kategori", ""),
     });
   if (
@@ -1110,48 +1302,48 @@ export default function QaFindings() {
     applied.retest.length < QA_RETEST_STATUSES.length
   )
     chips.push({
-      label: `Status Retest: ${applied.retest.join(", ")}`,
+      label: `Retest status: ${applied.retest.join(", ")}`,
       clear: () => setFilter("retest", []),
     });
   if (applied.check)
     chips.push({
-      label: `Status Check: ${applied.check}`,
+      label: `Check status: ${applied.check === UNANSWERED ? "No response yet" : applied.check}`,
       clear: () => setFilter("check", ""),
     });
 
   if (applied.turn)
     chips.push({
-      label: `Giliran: ${TURN_LABEL[applied.turn]}`,
+      label: `Turn: ${TURN_LABEL[applied.turn]}`,
       clear: () => setFilter("turn", ""),
     });
   if (applied.age)
     chips.push({
-      label: `Umur: ${AGE_LABEL[applied.age]}`,
+      label: `Age: ${AGE_LABEL[applied.age]}`,
       clear: () => setFilter("age", ""),
     });
 
   if (applied.status)
     chips.push({
-      label: `Status: ${applied.status}`,
+      label: `Status: ${STATUS_FILTER_LABEL[applied.status] || applied.status}`,
       clear: () => setFilter("status", ""),
     });
 
   const exportCsv = () => {
     const columns = [
       "No",
-      "Tgl Test",
-      "PIC Test",
+      "Test date",
+      "Tester",
       "Menu",
-      "Log Temuan",
-      "Role Sebagai",
-      "Kategori",
-      "Tgl Retest",
-      "PIC Retest",
-      "Status Retest",
-      "Keterangan Retest",
-      "Tgl Check",
-      "Status Check",
-      "Keterangan Check",
+      "Finding log",
+      "Tester role",
+      "Category",
+      "Retest date",
+      "Retested by",
+      "Retest status",
+      "Retest note",
+      "Check date",
+      "Check status",
+      "Check note",
       "Developer",
     ];
     const flat = (value) =>
@@ -1187,7 +1379,7 @@ export default function QaFindings() {
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = `log-temuan-${currentProject?.code || routeProjectId}.csv`;
+    link.download = `findings-log-${currentProject?.code || routeProjectId}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -1200,26 +1392,26 @@ export default function QaFindings() {
       >
         <DialogHeader className="border-b border-slate-200 px-4 py-3">
           <DialogTitle className="text-base font-semibold text-slate-900">
-            Detail Rekap Aplikasi {logName}
+            Score breakdown · {logName}
           </DialogTitle>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
           <div>
             <h4 className="mb-2 text-sm font-semibold text-slate-900">
-              Tabel Rekap Total Penilaian
+              Findings by category
             </h4>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full min-w-[600px] text-[13px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500">
                     <Th className="w-12 text-center">No</Th>
-                    <Th className="text-left">Kategori</Th>
+                    <Th className="text-left">Category</Th>
                     <Th className="text-center">OK</Th>
                     <Th className="text-center">NOK</Th>
-                    <Th className="text-center">Blm Retest</Th>
-                    <Th className="text-center">Confirm / Diluar Lingkup</Th>
+                    <Th className="text-center">Not retested</Th>
+                    <Th className="text-center">Confirmed / Out of scope</Th>
                     <Th className="text-center">Total</Th>
-                    <Th className="text-center">Total Nilai</Th>
+                    <Th className="text-center">Points</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1229,7 +1421,7 @@ export default function QaFindings() {
                       className="border-t border-slate-100"
                     >
                       <Td className="text-center">{row.no}</Td>
-                      <Td>{row.kategori}</Td>
+                      <Td>{QA_KATEGORI_LABEL[row.kategori] || row.kategori}</Td>
                       <Td className="text-center tabular-nums">{row.ok}</Td>
                       <Td className="text-center tabular-nums">{row.nok}</Td>
                       <Td className="text-center tabular-nums">{row.blm}</Td>
@@ -1242,7 +1434,7 @@ export default function QaFindings() {
                   ))}
                   <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
                     <Td />
-                    <Td>Total Keseluruhan</Td>
+                    <Td>Grand total</Td>
                     <Td className="text-center tabular-nums">
                       {rekapTotal.ok}
                     </Td>
@@ -1268,17 +1460,17 @@ export default function QaFindings() {
           </div>
           <div>
             <h4 className="mb-2 text-sm font-semibold text-slate-900">
-              Tabel Penilaian
+              Score calculation
             </h4>
             <div className="max-w-[520px] overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full min-w-[420px] text-[13px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500">
                     <Th className="w-12 text-center">No</Th>
-                    <Th className="text-left">Kategori</Th>
-                    <Th className="text-center">Jumlah NOK &amp; Blm Retest</Th>
-                    <Th className="text-center">Pengali</Th>
-                    <Th className="text-center">Total Nilai</Th>
+                    <Th className="text-left">Category</Th>
+                    <Th className="text-center">NOK &amp; not retested</Th>
+                    <Th className="text-center">Multiplier</Th>
+                    <Th className="text-center">Points</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1288,7 +1480,7 @@ export default function QaFindings() {
                       className="border-t border-slate-100"
                     >
                       <Td className="text-center">{row.no}</Td>
-                      <Td>{row.kategori}</Td>
+                      <Td>{QA_KATEGORI_LABEL[row.kategori] || row.kategori}</Td>
                       <Td className="text-center tabular-nums">{row.open}</Td>
                       <Td className="text-center tabular-nums">
                         {row.pengali}
@@ -1298,7 +1490,7 @@ export default function QaFindings() {
                   ))}
                   <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
                     <Td />
-                    <Td>Total Nilai</Td>
+                    <Td>Total points</Td>
                     <Td />
                     <Td />
                     <Td className="text-center tabular-nums">
@@ -1307,7 +1499,7 @@ export default function QaFindings() {
                   </tr>
                   <tr className="bg-slate-50 font-semibold text-slate-900">
                     <Td />
-                    <Td>Total Skor (100 − Total Nilai)</Td>
+                    <Td>Final score (100 − Total points)</Td>
                     <Td />
                     <Td />
                     <Td
@@ -1323,7 +1515,7 @@ export default function QaFindings() {
         </div>
         <DialogFooter className="border-t border-slate-100 px-4 py-3">
           <Button variant="outline" onClick={() => setRekapOpen(false)}>
-            Tutup Halaman
+            Close
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1338,7 +1530,7 @@ export default function QaFindings() {
       >
         <DialogHeader className="border-b border-slate-200 px-4 py-3">
           <DialogTitle className="text-base font-semibold text-slate-900">
-            Detail Rekap Modul General
+            Module recap
           </DialogTitle>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -1347,11 +1539,11 @@ export default function QaFindings() {
               <thead>
                 <tr className="bg-slate-50 text-slate-500">
                   <Th className="w-12 text-center">No</Th>
-                  <Th className="text-left">Kategori</Th>
+                  <Th className="text-left">Category</Th>
                   <Th className="text-center">OK</Th>
                   <Th className="text-center">NOK</Th>
-                  <Th className="text-center">Blm Retest</Th>
-                  <Th className="text-center">Confirm / Diluar Lingkup</Th>
+                  <Th className="text-center">Not retested</Th>
+                  <Th className="text-center">Confirmed / Out of scope</Th>
                   <Th className="text-center">Total</Th>
                 </tr>
               </thead>
@@ -1359,7 +1551,7 @@ export default function QaFindings() {
                 {rekap.map((row) => (
                   <tr key={row.kategori} className="border-t border-slate-100">
                     <Td className="text-center">{row.no}</Td>
-                    <Td>{row.kategori}</Td>
+                    <Td>{QA_KATEGORI_LABEL[row.kategori] || row.kategori}</Td>
                     <Td className="text-center tabular-nums">{row.ok}</Td>
                     <Td className="text-center tabular-nums">{row.nok}</Td>
                     <Td className="text-center tabular-nums">{row.blm}</Td>
@@ -1369,7 +1561,7 @@ export default function QaFindings() {
                 ))}
                 <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
                   <Td />
-                  <Td>Total Keseluruhan</Td>
+                  <Td>Grand total</Td>
                   <Td className="text-center tabular-nums">{rekapTotal.ok}</Td>
                   <Td className="text-center tabular-nums">{rekapTotal.nok}</Td>
                   <Td className="text-center tabular-nums">{rekapTotal.blm}</Td>
@@ -1385,8 +1577,7 @@ export default function QaFindings() {
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
             <p className="mb-2 text-[13px] text-amber-800">
-              Terdapat <b>{pending.length}</b> temuan yang belum ditanggapi
-              developer:
+              <b>{pending.length}</b> findings have no developer response yet:
             </p>
             <div className="flex flex-wrap gap-1.5">
               {pending.map((row) => (
@@ -1405,7 +1596,7 @@ export default function QaFindings() {
               ))}
               {pending.length === 0 && (
                 <span className="text-[13px] text-amber-800">
-                  Semua temuan sudah ditanggapi.
+                  Every finding has a developer response.
                 </span>
               )}
             </div>
@@ -1413,7 +1604,7 @@ export default function QaFindings() {
         </div>
         <DialogFooter className="border-t border-slate-100 px-4 py-3">
           <Button variant="outline" onClick={() => setModulOpen(false)}>
-            Tutup Halaman
+            Close
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1430,12 +1621,6 @@ export default function QaFindings() {
   const closedPct = visibleFindings.length
     ? Math.round(((kpi.closed || 0) / visibleFindings.length) * 100)
     : 0;
-  const rawDays = activePeriod?.end_date
-    ? Math.ceil(
-        (new Date(activePeriod.end_date).getTime() - Date.now()) / 86400000,
-      )
-    : NaN;
-  const daysLeft = Number.isNaN(rawDays) ? null : rawDays;
   const drawerRow = logFindings.find(
     ({ finding }) => finding.id === selectedId,
   );
@@ -1444,49 +1629,75 @@ export default function QaFindings() {
     <div className="space-y-5" data-testid="qa-page">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate("/quality")}
+            className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-700"
+            data-testid="qa-back-to-projects"
+          >
+            <ArrowLeft size={12} />
+            All projects
+          </button>
           <h2 className="text-2xl font-semibold leading-8 text-slate-900">
             {logName}
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
-            <span>
-              Tahap{" "}
-              <b className="text-slate-900">
-                {environment === "all" ? "UAT" : environment}
-              </b>
-            </span>
-            <span>
-              Periode{" "}
-              <b className="text-slate-900">
-                {activePeriod
-                  ? `${activePeriod.start_date} – ${activePeriod.end_date || "open"}`
-                  : "belum ada periode aktif"}
-              </b>
-            </span>
-            {daysLeft !== null && (
-              <span
-                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                  daysLeft < 0
-                    ? "bg-red-50 text-red-700"
-                    : "bg-amber-50 text-amber-700"
-                }`}
-              >
-                {daysLeft < 0
-                  ? `lewat ${-daysLeft} hari`
-                  : `${daysLeft} hari lagi`}
+            {activePeriods.length === 0 && (
+              <span>
+                {environment === "all" ? "SIT/UAT" : envLabel(environment)}{" "}
+                <b className="text-slate-900">no active period</b>
               </span>
             )}
-            <span className="inline-flex items-center gap-1 text-xs">
+            {activePeriods.map((period) => {
+              const days = period.end_date
+                ? Math.ceil(
+                    (new Date(period.end_date).getTime() - Date.now()) /
+                      86400000,
+                  )
+                : null;
+              return (
+                <span key={period.id}>
+                  {envLabel(period.environment)}{" "}
+                  <b className="text-slate-900">
+                    {dateOf(period.start_date)} –{" "}
+                    {dateOf(period.end_date) || "open"}
+                  </b>
+                  {days !== null && (
+                    <span
+                      className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        days < 0
+                          ? "bg-red-50 text-red-700"
+                          : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {days < 0 ? `${-days} days overdue` : `${days} days left`}
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+            <span>
+              PIC{" "}
+              <b className="text-slate-900">
+                {(currentProject && picOf(currentProject)?.name) || "—"}
+              </b>
+            </span>
+            <span
+              className="inline-flex cursor-help items-center gap-1 text-xs text-slate-400"
+              title={`Signed in as ${user?.role || "—"}: ${
+                canDev && canTester
+                  ? qaCanRetest(user?.role)
+                    ? "every field is editable"
+                    : "every field is editable except retest"
+                  : canDev
+                    ? "Tester fields are read only"
+                    : canTester
+                      ? "Developer fields are read only"
+                      : "read only"
+              }`}
+            >
               <Lock size={12} />
-              Login sebagai {user?.role || "—"} —{" "}
-              {canDev && canTester
-                ? qaCanRetest(user?.role)
-                  ? "semua kolom bisa diisi"
-                  : "semua kolom bisa diisi, kecuali retest"
-                : canDev
-                  ? "kolom Tester hanya baca"
-                  : canTester
-                    ? "kolom Developer hanya baca"
-                    : "hanya baca"}
+              {user?.role || "—"}
             </span>
           </div>
         </div>
@@ -1500,17 +1711,21 @@ export default function QaFindings() {
             onClick={() => setModulOpen(true)}
             data-testid="qa-open-modul"
           >
-            <ChartLine size={15} />
-            Rekap Modul
+            <ChartLine size={15} /> 
+            Module recap
           </Button>
-          <Button variant="outline" onClick={() => navigate("/quality")}>
-            Semua proyek
-          </Button>
-          {canTester && activePeriod?.environment === "Testing" && (
-            <Button variant="outline" onClick={() => closePeriod(activePeriod)}>
-              Close UAT
-            </Button>
-          )}
+          {canTester &&
+            activePeriods
+              .filter((period) => period.environment !== "Production")
+              .map((period) => (
+                <Button
+                  key={period.id}
+                  variant="outline"
+                  onClick={() => closePeriod(period)}
+                >
+                  Close {envLabel(period.environment)}
+                </Button>
+              ))}
           {canTester && (
             <Button
               onClick={() => {
@@ -1520,48 +1735,79 @@ export default function QaFindings() {
               data-testid="qa-add-finding"
             >
               <Plus size={16} weight="bold" />
-              Tambah Temuan
+              Add finding
             </Button>
           )}
         </div>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-        <ScoreTile
-          label="Total temuan · sesuai filter"
+      {/* Strip KPI tanpa kotak, sama dengan daftar proyek /quality. */}
+      <section
+        className="grid grid-cols-2 gap-y-4 lg:grid-cols-5 lg:divide-x lg:divide-slate-200"
+        data-testid="qa-detail-kpi-strip"
+      >
+        <KpiCell
+          label="Findings"
+          className="pl-0"
+          icon={<ListChecks size={16} />}
           value={visibleFindings.length}
-          hint={`dari ${logFindings.length} di log ini`}
+          suffix={`/ ${logFindings.length}`}
+          hint="Current filter"
         />
-        <ScoreTile
+        <KpiCell
           label="Open"
+          icon={<WarningCircle size={16} />}
+          iconClass="bg-red-50 text-red-600"
           value={openCount}
           valueClass="text-red-700"
           hint={`${kpi.reopened || 0} reopened`}
         />
-        <ScoreTile
-          label="Ready to retest"
+        <KpiCell
+          label="Ready to Retest"
+          className="pl-0 lg:pl-5"
+          icon={<ClockCountdown size={16} />}
+          iconClass="bg-amber-50 text-amber-600"
           value={kpi.ready || 0}
           valueClass="text-amber-700"
-          hint="menunggu QA"
+          hint="Waiting for QA"
         />
-        <ScoreTile
+        <KpiCell
           label="Closed"
+          icon={<CheckCircle size={16} />}
+          iconClass="bg-emerald-50 text-emerald-600"
           value={kpi.closed || 0}
           valueClass="text-green-700"
-          hint={`${closedPct}% selesai`}
+          aside={
+            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-emerald-500"
+                style={{ width: `${closedPct}%` }}
+              />
+            </div>
+          }
+          hint={`${closedPct}% done`}
         />
         <button
           type="button"
           onClick={() => setRekapOpen(true)}
           data-testid="qa-open-rekap"
-          title="Nilai Akhir = 100 − Σ (NOK + Blm Retest) × Pengali"
-          className="text-left"
+          title="Final score = 100 − Σ (NOK + not retested) × multiplier"
+          className="col-span-2 rounded-lg text-left transition-colors hover:bg-slate-50 lg:col-span-1 lg:rounded-none"
         >
-          <ScoreTile
-            label="Nilai akhir ⓘ"
+          <KpiCell
+            label="Final Score"
+            className="pl-0 lg:pl-5"
+            icon={<Gauge size={16} />}
             value={nilaiAkhir}
             valueClass={nilaiAkhirClass}
-            hint={`100 − ${rekapTotal.nilai} poin · Lihat detail`}
+            suffix="/ 100"
+            aside={<ScoreGauge value={nilaiAkhir} />}
+            hint={
+              <>
+                −{rekapTotal.nilai} pts ·{" "}
+                <span className="font-medium text-blue-600">View details</span>
+              </>
+            }
           />
         </button>
       </section>
@@ -1586,7 +1832,7 @@ export default function QaFindings() {
                     : "text-slate-500 hover:text-slate-900"
                 }`}
               >
-                {item === ALL ? "Semua env" : item}
+                {item === ALL ? "ALL" : envLabel(item)}
               </button>
             ))}
           </div>
@@ -1597,8 +1843,8 @@ export default function QaFindings() {
                 setFilter("status", value === ALL ? "" : value)
               }
               options={[
-                [ALL, "Status: Semua"],
-                ["Perlu dikerjakan", "Perlu dikerjakan"],
+                [ALL, "Status: All"],
+                ["Perlu dikerjakan", STATUS_FILTER_LABEL["Perlu dikerjakan"]],
                 ...STATUS_LABELS.map((label) => [label, label]),
               ]}
             />
@@ -1610,8 +1856,11 @@ export default function QaFindings() {
                 setFilter("kategori", value === ALL ? "" : value)
               }
               options={[
-                [ALL, "Kategori: Semua"],
-                ...QA_KATEGORI.map((item) => [item, item]),
+                [ALL, "Category: All"],
+                ...QA_KATEGORI.map((item) => [
+                  item,
+                  QA_KATEGORI_LABEL[item] || item,
+                ]),
               ]}
             />
           </div>
@@ -1620,7 +1869,7 @@ export default function QaFindings() {
               value={applied.pic || ALL}
               onChange={(value) => setFilter("pic", value === ALL ? "" : value)}
               options={[
-                [ALL, "PIC: Semua"],
+                [ALL, "PIC: All"],
                 ...picOptions.map((name) => [name, name]),
               ]}
             />
@@ -1634,7 +1883,7 @@ export default function QaFindings() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari menu atau log temuan…"
+              placeholder="Search menu or finding log…"
               className="pl-9"
               data-testid="qa-search"
             />
@@ -1645,7 +1894,7 @@ export default function QaFindings() {
           {chips.length > 0 && (
             <>
               <span className="text-xs font-medium text-slate-500">
-                Filter aktif:
+                Active filters:
               </span>
               {chips.map((chip) => (
                 <span
@@ -1656,7 +1905,7 @@ export default function QaFindings() {
                   <button
                     type="button"
                     onClick={chip.clear}
-                    aria-label={`Hapus filter ${chip.label}`}
+                    aria-label={`Clear filter ${chip.label}`}
                     className="font-bold"
                   >
                     ×
@@ -1675,9 +1924,6 @@ export default function QaFindings() {
               </button>
             </>
           )}
-          <span className="ml-auto text-xs text-slate-400">
-            Filter langsung diterapkan — tanpa tombol Submit
-          </span>
         </div>
 
         {error ? (
@@ -1686,7 +1932,7 @@ export default function QaFindings() {
           </div>
         ) : loading ? (
           <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
-            Memuat log temuan…
+            Loading findings…
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -1700,12 +1946,12 @@ export default function QaFindings() {
                     "No",
                     "Status",
                     "Menu",
-                    "Log Temuan",
-                    "Kategori",
+                    "Finding log",
+                    "Category",
                     "Env",
                     "Tester",
                     "Developer",
-                    "Update Terakhir",
+                    "Last update",
                   ].map((label) => (
                     <Th
                       key={label}
@@ -1723,7 +1969,7 @@ export default function QaFindings() {
                       colSpan={9}
                       className="px-4 py-12 text-sm text-slate-500"
                     >
-                      Belum ada temuan untuk log dan filter ini.
+                      No findings for this log and filter.
                     </td>
                   </tr>
                 )}
@@ -1755,14 +2001,25 @@ export default function QaFindings() {
                       </Td>
                       <Td>
                         <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
-                          {finding.kategori}
+                          {QA_KATEGORI_LABEL[finding.kategori] ||
+                            finding.kategori}
                         </Pill>
                       </Td>
                       <Td className="whitespace-nowrap">
-                        {finding.environment}
+                        {envLabel(finding.environment)}
                       </Td>
                       <Td>{finding.reported_by_name || "—"}</Td>
-                      <Td>{finding.check_by_name || "—"}</Td>
+                      <Td>
+                        {finding.check_by_name ? (
+                          finding.check_by_name
+                        ) : status.key !== "closed" ? (
+                          <span className="inline-flex whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                            Unassigned
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </Td>
                       <Td>
                         {last ? (
                           <>
@@ -1871,6 +2128,75 @@ function Td({ className = "", children, colSpan }) {
   );
 }
 
+function PeriodStatus({ period, closed, onStart, disabled }) {
+  const days = period?.end_date
+    ? Math.ceil((new Date(period.end_date).getTime() - Date.now()) / 86400000)
+    : null;
+  // Sel ada di dalam baris yang bisa diklik; klik tombol tidak boleh membuka popup.
+  const start = (event) => {
+    event.stopPropagation();
+    onStart();
+  };
+  const badge = (tone, dot, text) => (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      {text}
+    </span>
+  );
+
+  if (period)
+    return (
+      <div>
+        {badge("bg-emerald-50 text-emerald-700", "bg-emerald-500", "Running")}
+        <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
+          {dateOf(period.start_date)} – {dateOf(period.end_date) || "open"}
+          {days !== null && days <= 7 && (
+            <span
+              className={`ml-1 font-semibold ${days < 0 ? "text-red-600" : "text-amber-600"}`}
+            >
+              · {days < 0 ? `${-days} days overdue` : `${days} days left`}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+
+  if (closed)
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        {badge("bg-blue-50 text-blue-700", "bg-blue-500", "Closed")}
+        {onStart && (
+          <button
+            type="button"
+            onClick={start}
+            disabled={disabled}
+            className="text-[11px] font-semibold text-blue-700 hover:underline disabled:text-slate-400 disabled:no-underline"
+          >
+            Start again
+          </button>
+        )}
+      </div>
+    );
+
+  if (!onStart)
+    return badge("bg-slate-100 text-slate-500", "bg-slate-400", "Not started");
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7 px-3 text-xs"
+      onClick={start}
+      disabled={disabled}
+    >
+      <Plus size={12} weight="bold" />
+      Start
+    </Button>
+  );
+}
+
 function Pill({ tone, children }) {
   return (
     <span
@@ -1894,6 +2220,43 @@ function AccessPill({ on, children }) {
     >
       {children}
     </span>
+  );
+}
+
+/**
+ * Gauge setengah lingkaran untuk skor 0–100. Warna mengikuti ambang
+ * nilaiAkhirTone: ≥90 hijau, ≥75 kuning, selain itu merah.
+ */
+function ScoreGauge({ value }) {
+  const pct = Math.max(0, Math.min(100, value));
+  const color = pct >= 90 ? "#10b981" : pct >= 75 ? "#f59e0b" : "#ef4444";
+  const arc = "M 6 34 A 26 26 0 0 1 58 34";
+  return (
+    <svg
+      width="64"
+      height="38"
+      viewBox="0 0 64 38"
+      role="img"
+      aria-label={`Score ${pct} of 100`}
+      className="-mb-1.5"
+    >
+      <path
+        d={arc}
+        fill="none"
+        stroke="#e2e8f0"
+        strokeWidth="7"
+        strokeLinecap="round"
+      />
+      <path
+        d={arc}
+        fill="none"
+        stroke={color}
+        strokeWidth="7"
+        strokeLinecap="round"
+        pathLength="100"
+        strokeDasharray={`${pct} 100`}
+      />
+    </svg>
   );
 }
 

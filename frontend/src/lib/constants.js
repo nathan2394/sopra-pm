@@ -77,7 +77,11 @@ export const ROLES = [
   "AI Engineer",
   "UI/UX",
 ];
-export const QA_ENVIRONMENTS = ["Testing", "Production"];
+export const QA_ENVIRONMENTS = ["SIT", "Testing", "Production"];
+/** Bot yang dipakai pelapor eksternal. */
+export const TELEGRAM_BOT_URL = "https://t.me/QABugDeskBot";
+/** Display name only: the stored environment value stays "Testing". */
+export const envLabel = (env) => (env === "Testing" ? "UAT" : env);
 /**
  * Manajemen Temuan categories, in the order the Tambah Temuan form offers them.
  * PENGALI is the weight a finding still sitting at NOK / Blm Retest takes off the
@@ -93,6 +97,15 @@ export const QA_KATEGORI = [
   "Usulan",
   "Data",
 ];
+// Label tampilan (Inggris); nilai di data tetap bahasa Indonesia.
+export const QA_KATEGORI_LABEL = {
+  Kosmetik: "Cosmetic",
+  Minor: "Minor",
+  Mayor: "Major",
+  Fatal: "Fatal",
+  Usulan: "Suggestion",
+  Data: "Data",
+};
 export const QA_KATEGORI_PENGALI = {
   Kosmetik: 1,
   Minor: 2,

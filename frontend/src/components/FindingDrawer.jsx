@@ -15,7 +15,9 @@ import { Lock, Trash } from "@phosphor-icons/react";
 import AttachmentPanel from "@/components/AttachmentPanel";
 import {
   QA_CHECK_STATUSES,
+  envLabel,
   QA_KATEGORI,
+  QA_KATEGORI_LABEL,
   QA_KATEGORI_SEVERITY,
   QA_KATEGORI_TONE,
   QA_RETEST_STATUSES,
@@ -61,7 +63,7 @@ function SectionTitle({ children, locked }) {
         }`}
       >
         {locked && <Lock size={10} />}
-        {locked ? "hanya baca" : "bisa diubah"}
+        {locked ? "read only" : "editable"}
       </span>
     </div>
   );
@@ -133,7 +135,7 @@ function ViewBody({
       (payload.title !== undefined && !payload.title.trim()) ||
       (payload.description !== undefined && !payload.description.trim())
     ) {
-      toast.error("Menu dan Log Temuan tidak boleh kosong.");
+      toast.error("Menu and Finding log cannot be empty.");
       return;
     }
     if (payload.kategori) {
@@ -141,28 +143,28 @@ function ViewBody({
       undo.severity = QA_KATEGORI_SEVERITY[undo.kategori];
     }
     setBusy(true);
-    await onPatch(finding, payload, `Temuan ${no} diperbarui`, undo);
+    await onPatch(finding, payload, `Finding ${no} updated`, undo);
     setBusy(false);
   };
 
-  // "Kirim ke retest" always re-sends Done so the stamp moves past a NOK retest.
-  const saveDev = async (send) => {
+  // The saved status is always the one picked in the dropdown. Done is re-sent
+  // even when unchanged so the stamp moves past a NOK retest.
+  const saveDev = async () => {
+    const send = checkStatus === "Done";
     const noteChanged = checkNote !== (finding.check_note || "");
     const payload = {};
-    // Simpan draft keeps whichever of the three statuses is picked.
-    const next = send ? "Done" : checkStatus;
-    if (send || next !== (finding.check_status || ""))
-      payload.check_status = next;
+    if (send || checkStatus !== (finding.check_status || ""))
+      payload.check_status = checkStatus;
     if (noteChanged) payload.check_note = checkNote;
     if (!Object.keys(payload).length) {
-      toast("Tidak ada perubahan.");
+      toast("No changes.");
       return;
     }
     setBusy(true);
     await onPatch(
       finding,
       payload,
-      send ? `Temuan ${no} dikirim ke retest` : "Draft tersimpan",
+      send ? `Finding ${no} sent to retest` : "Check status saved",
     );
     setBusy(false);
   };
@@ -171,8 +173,8 @@ function ViewBody({
     <>
       <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
         <SheetDescription className="text-xs text-slate-500">
-          Temuan #{no} · {finding.environment} · dibuat{" "}
-          {fmt(finding.created_at || finding.found_at)} oleh{" "}
+          Finding #{no} · {envLabel(finding.environment)} · created{" "}
+          {fmt(finding.created_at || finding.found_at)} by{" "}
           {finding.reported_by_name || "—"}
           {finding.reported_by_role && ` (${finding.reported_by_role})`}
         </SheetDescription>
@@ -182,14 +184,14 @@ function ViewBody({
         <div className="flex flex-wrap gap-1.5">
           <Pill tone={status.tone}>● {status.label}</Pill>
           <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>
-            {finding.kategori}
+            {QA_KATEGORI_LABEL[finding.kategori] || finding.kategori}
           </Pill>
         </div>
       </SheetHeader>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         <section>
-          <SectionTitle locked={!canEditTest}>Pengujian · Tester</SectionTitle>
+          <SectionTitle locked={!canEditTest}>Testing · Tester</SectionTitle>
           {canEditTest ? (
             <div className="space-y-3">
               <div>
@@ -201,7 +203,7 @@ function ViewBody({
                 />
               </div>
               <div>
-                <label className={labelCls}>Log temuan</label>
+                <label className={labelCls}>Finding log</label>
                 <Textarea
                   rows={4}
                   value={description}
@@ -211,7 +213,7 @@ function ViewBody({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Kategori</label>
+                  <label className={labelCls}>Category</label>
                   <select
                     className={selectCls}
                     value={kategori}
@@ -220,13 +222,13 @@ function ViewBody({
                   >
                     {QA_KATEGORI.map((item) => (
                       <option key={item} value={item}>
-                        {item}
+                        {QA_KATEGORI_LABEL[item] || item}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className={labelCls}>Status retest</label>
+                  <label className={labelCls}>Retest status</label>
                   <select
                     className={selectCls}
                     value={retestStatus}
@@ -243,7 +245,7 @@ function ViewBody({
                 </div>
               </div>
               <div>
-                <label className={labelCls}>Catatan retest</label>
+                <label className={labelCls}>Retest note</label>
                 <Textarea
                   rows={3}
                   value={retestNote}
@@ -252,26 +254,26 @@ function ViewBody({
                 />
               </div>
               <div className="text-xs text-slate-500">
-                PIC retest: {finding.retest_by_name || "—"} ·{" "}
+                Retested by: {finding.retest_by_name || "—"} ·{" "}
                 {fmt(finding.retest_at)}
               </div>
               {!canRetest && (
                 <p className="text-sm text-amber-700">
-                  Retest hanya bisa dilakukan oleh QA.
+                  Only QA can retest.
                 </p>
               )}
               <div className="flex justify-end gap-2">
                 <Button onClick={saveTester} disabled={!testerDirty || busy}>
-                  Simpan perubahan
+                  Save changes
                 </Button>
               </div>
             </div>
           ) : (
             <LockedBox>
-              <ReadField label="Log temuan">{finding.description}</ReadField>
+              <ReadField label="Finding log">{finding.description}</ReadField>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <div className="text-xs text-slate-500">Status retest</div>
+                  <div className="text-xs text-slate-500">Retest status</div>
                   <Pill
                     tone={
                       finding.retest_status === "OK"
@@ -284,13 +286,13 @@ function ViewBody({
                     {finding.retest_status}
                   </Pill>
                 </div>
-                <ReadField label="PIC retest">
+                <ReadField label="Retested by">
                   {finding.retest_by_name
                     ? `${finding.retest_by_name} · ${fmt(finding.retest_at)}`
                     : ""}
                 </ReadField>
               </div>
-              <ReadField label="Catatan retest">
+              <ReadField label="Retest note">
                 {finding.retest_note}
               </ReadField>
             </LockedBox>
@@ -299,13 +301,13 @@ function ViewBody({
 
         <section>
           <SectionTitle locked={!canDev}>
-            Tindak Lanjut · Developer
+            Follow-up · Developer
           </SectionTitle>
           {canDev ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Status check</label>
+                  <label className={labelCls}>Check status</label>
                   <select
                     className={selectCls}
                     value={checkStatus}
@@ -318,16 +320,19 @@ function ViewBody({
                       </option>
                     ))}
                   </select>
+                  <div className="mt-1 text-[11px] text-slate-500">
+                    Pick Done when the fix is ready for QA retest.
+                  </div>
                 </div>
                 <div>
                   <label className={labelCls}>Developer</label>
                   <div className="pt-2 text-sm text-slate-800">
-                    {userName || "—"} (otomatis)
+                    {userName || "—"} (auto)
                   </div>
                 </div>
               </div>
               <div>
-                <label className={labelCls}>Keterangan check</label>
+                <label className={labelCls}>Check note</label>
                 <Textarea
                   rows={4}
                   value={checkNote}
@@ -336,15 +341,8 @@ function ViewBody({
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => saveDev(false)}
-                  disabled={busy}
-                >
-                  Simpan draft
-                </Button>
-                <Button onClick={() => saveDev(true)} disabled={busy}>
-                  Kirim ke retest →
+                <Button onClick={saveDev} disabled={busy}>
+                  {checkStatus === "Done" ? "Send to retest →" : "Save"}
                 </Button>
               </div>
             </div>
@@ -353,7 +351,7 @@ function ViewBody({
               <div className="grid grid-cols-2 gap-3">
                 <ReadField label="Developer">{finding.check_by_name}</ReadField>
                 <div>
-                  <div className="text-xs text-slate-500">Status check</div>
+                  <div className="text-xs text-slate-500">Check status</div>
                   {finding.check_status ? (
                     <Pill
                       tone={
@@ -364,12 +362,12 @@ function ViewBody({
                     </Pill>
                   ) : (
                     <span className="text-sm text-slate-500">
-                      Menunggu developer
+                      Waiting for developer
                     </span>
                   )}
                 </div>
               </div>
-              <ReadField label="Keterangan check">
+              <ReadField label="Check note">
                 {finding.check_note}
               </ReadField>
             </LockedBox>
@@ -378,7 +376,7 @@ function ViewBody({
 
         <section>
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Lampiran
+            Attachments
           </div>
           <AttachmentPanel
             findingId={finding.id}
@@ -390,7 +388,7 @@ function ViewBody({
 
         <section>
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Riwayat
+            History
           </div>
           <ol className="space-y-3">
             {timeline.map((event) => (
@@ -424,14 +422,14 @@ function ViewBody({
             className="text-red-600 hover:text-red-700"
             onClick={() => onDelete(finding)}
           >
-            <Trash size={14} /> Hapus
+            <Trash size={14} /> Delete
           </Button>
         ) : (
           <span />
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
-            Tutup
+            Close
           </Button>
         </div>
       </SheetFooter>
@@ -457,7 +455,7 @@ function NewBody({
     <>
       <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
         <SheetTitle className="text-lg font-semibold text-slate-900">
-          Tambah Temuan
+          Add finding
         </SheetTitle>
         <SheetDescription className="text-xs text-slate-500">
           PIC {userName || "—"} · {userRole || "—"}
@@ -472,24 +470,24 @@ function NewBody({
             onChange={(e) =>
               setNewRow((c) => ({ ...c, title: e.target.value }))
             }
-            placeholder="mis. Purchase Order - Form Edit"
+            placeholder="e.g. Purchase Order - Edit form"
             data-testid="qa-draft-menu"
           />
         </div>
         <div>
-          <label className={labelCls}>Log temuan</label>
+          <label className={labelCls}>Finding log</label>
           <Textarea
             rows={7}
             value={newRow.description}
             onChange={(e) =>
               setNewRow((c) => ({ ...c, description: e.target.value }))
             }
-            placeholder="Jelaskan langkah, hasil yang muncul dan hasil yang diharapkan"
+            placeholder="Describe the steps, the actual result and the expected result"
             data-testid="qa-draft-log"
           />
         </div>
         <div>
-          <label className={labelCls}>Kategori</label>
+          <label className={labelCls}>Category</label>
           <select
             className={selectCls}
             value={newRow.kategori}
@@ -500,18 +498,18 @@ function NewBody({
           >
             {QA_KATEGORI.map((item) => (
               <option key={item} value={item}>
-                {item}
+                {QA_KATEGORI_LABEL[item] || item}
               </option>
             ))}
           </select>
         </div>
         {newRowError && (
           <p className="text-xs text-red-600">
-            Menu dan Log Temuan wajib diisi.
+            Menu and Finding log are required.
           </p>
         )}
         <div>
-          <label className={labelCls}>Lampiran</label>
+          <label className={labelCls}>Attachments</label>
           <AttachmentPanel
             canEdit
             actorId={actorId}
@@ -527,14 +525,14 @@ function NewBody({
           onClick={onClose}
           data-testid="qa-draft-cancel"
         >
-          Batal
+          Cancel
         </Button>
         <Button
           onClick={onSaveNew}
           disabled={attaching}
           data-testid="qa-draft-save"
         >
-          Simpan Temuan
+          Save finding
         </Button>
       </SheetFooter>
     </>
