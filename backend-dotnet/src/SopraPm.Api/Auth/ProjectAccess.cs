@@ -83,6 +83,14 @@ public static class ProjectAccess
             throw ApiException.Forbidden("Status Check hanya untuk developer.");
     }
 
+    public static async Task RequireDevOrTesterAsync(Db db, TeamMemberRow user, int projectId)
+    {
+        await RequireProjectAsync(db, user, projectId);
+        if (await HasSchemaAsync(db)
+            && !Is(user, SuperAdmin, ProductManager, "QA", "UI/UX", "Backend Dev", "AI Engineer"))
+            throw ApiException.Forbidden("Aksi ini hanya untuk developer atau tester.");
+    }
+
     public static async Task RequireFindingAsync(
         Db db, TeamMemberRow user, int findingId, bool tester = false)
     {

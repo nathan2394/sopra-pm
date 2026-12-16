@@ -22,6 +22,9 @@ import {
 } from "@/components/ui/select";
 import KpiCell from "@/components/KpiCell";
 import NexoraLogo from "@/components/NexoraLogo";
+import NotificationBell, {
+  useNotifications,
+} from "@/components/external/NotificationBell";
 import TablePager, { usePagination } from "@/components/TablePager";
 import PortalFindingDrawer from "@/components/external/PortalFindingDrawer";
 import PortalReportDrawer from "@/components/external/PortalReportDrawer";
@@ -97,7 +100,23 @@ export default function ExternalPortal() {
     if (signedIn) load();
   }, [signedIn, load]);
 
+  // Perbarui daftar berkala dan saat tab dibuka lagi, supaya notifikasi muncul.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const refresh = () =>
+      fetchExternalFindings()
+        .then(setFindings)
+        .catch(() => {});
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [signedIn]);
+
   const mine = useMemo(() => findings.filter((f) => f.is_mine), [findings]);
+  const notifications = useNotifications(me?.id, mine, openId);
   const countMine = (value) =>
     mine.filter((f) => matchesStatus(f, value)).length;
 
@@ -179,6 +198,11 @@ export default function ExternalPortal() {
             </span>
           </div>
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            <NotificationBell
+              items={notifications.items}
+              onOpen={setOpenId}
+              onMarkAllRead={notifications.markAllRead}
+            />
             <Button variant="ghost" size="sm" asChild>
               <a
                 href={TELEGRAM_BOT_URL}

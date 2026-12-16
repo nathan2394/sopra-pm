@@ -389,6 +389,12 @@ public static class QaFindingEndpoints
                     fields.Add("ResolvedAt=NULL");
             }
 
+            // Progres sebelum disimpan, untuk tahu apakah pelapor eksternal perlu diberi tahu.
+            var progressBefore = (checkStatus is not null || retestStatus is not null)
+                && await ExternalSchema.ExistsAsync(db)
+                    ? await ReporterProgressAsync(db, findingId)
+                    : null;
+
             if (fields.Count > 0)
             {
                 values.Add(findingId);
@@ -414,7 +420,39 @@ public static class QaFindingEndpoints
                 if (telegramId is not null)
                     notifier.NotifyFindingResolved(updated, telegramId.Value);
             }
+            // Perubahan progres lainnya. Retest OK sudah dikirim di atas.
+            if (progressBefore is not null && retestStatus != "OK")
+            {
+                var after = await ReporterProgressAsync(db, findingId);
+                if (after is { TelegramId: long reporterId }
+                    && after.Status != "Open"
+                    && !(progressBefore.Status == "Closed" && after.Status == "Closed")
+                    && (after.Status != progressBefore.Status
+                        || after.CheckStatus != progressBefore.CheckStatus))
+                    notifier.NotifyStatusChanged(updated, reporterId, after.Status, after.CheckStatus);
+            }
             return updated.ToDto();
+        });
+
+        // Tim meminta info ke pelapor eksternal: pertanyaan dicatat di Finding log,
+        // lalu bot Telegram diberi tahu. Nama penanya tidak ikut.
+        api.MapPost("/qa-findings/{findingId:int}/ask-reporter", async (
+            int findingId, ExternalQaEndpoints.ExternalNoteCreate data,
+            HttpContext http, Db db, QaWebhookNotifier notifier) =>
+        {
+            var existing = await FetchFindingAsync(db, findingId);
+            await ProjectAccess.RequireDevOrTesterAsync(db, http.CurrentUser(), existing.ProjectId);
+            await ExternalSchema.RequireAsync(db);
+
+            var reporter = await ReporterProgressAsync(db, findingId)
+                ?? throw ApiException.BadRequest("Temuan ini bukan dari pelapor eksternal.");
+
+            var question = await ExternalQaEndpoints.AppendToLogAsync(
+                db, findingId, data.Text, "Pertanyaan", "Question from team");
+            var updated = await FetchFindingAsync(db, findingId);
+            var notified = reporter.TelegramId is long telegramId
+                && notifier.NotifyInfoRequested(updated, telegramId, question);
+            return Results.Ok(new { finding = updated.ToDto(), telegram_notified = notified });
         });
 
         api.MapDelete("/qa-findings/{findingId:int}", async (int findingId, HttpContext http, Db db) =>
@@ -428,6 +466,24 @@ public static class QaFindingEndpoints
 
         return api;
     }
+
+    private sealed class ReporterProgress
+    {
+        public long? TelegramId { get; init; }
+        public string Status { get; init; } = "";
+        public string? CheckStatus { get; init; }
+    }
+
+    // Null bila temuan bukan dari pelapor eksternal.
+    private static Task<ReporterProgress?> ReporterProgressAsync(Db db, int findingId) =>
+        db.FetchOneAsync<ReporterProgress>(
+            $"""
+            SELECT ex.TelegramId, {ExternalQaEndpoints.StatusSql} AS [Status], f.CheckStatus
+              FROM dbo.QaFindings f
+              JOIN dbo.ExternalUsers ex ON ex.Id = f.ReportedByExternalId
+             WHERE f.Id=@p0
+            """,
+            SqlParams.Positional(findingId));
 
     private static void ValidateValues(string environment, string severity, string priority, string status)
     {

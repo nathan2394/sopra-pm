@@ -4,7 +4,7 @@ using SopraPm.Api.Data;
 namespace SopraPm.Api.Http;
 
 /// <summary>
-/// Melempar data ke webhook tim AI (n8n) saat retest OK pada temuan pelapor eksternal,
+/// Melempar data ke webhook tim AI (n8n) saat ada progres pada temuan pelapor eksternal,
 /// supaya pelapor diberi tahu lewat Telegram.
 /// Mati otomatis bila QA_WEBHOOK_URL kosong. Gagal kirim hanya dicatat di log.
 /// </summary>
@@ -47,7 +47,48 @@ public sealed class QaWebhookNotifier
             status = "Resolved",
         };
 
-        // Fire-and-forget: tombol retest tidak boleh menunggu atau gagal karena webhook.
+        Send(payload, f.Id);
+    }
+
+    /// <summary>Progres selain retest OK: Confirm, In progress, Done, dibuka kembali, dan seterusnya.</summary>
+    public void NotifyStatusChanged(QaFindingRow f, long telegramId, string status, string? checkStatus)
+    {
+        if (string.IsNullOrWhiteSpace(_url)) return;
+
+        Send(new
+        {
+            @event = "finding.status_changed",
+            telegram_id = telegramId,
+            finding_id = f.Id,
+            bug_ref = f.BugRef,
+            project = f.ProjectName,
+            title = f.Title,
+            status,
+            check_status = checkStatus,
+        }, f.Id);
+    }
+
+    /// <summary>Pertanyaan tim untuk pelapor. False bila webhook belum dikonfigurasi.</summary>
+    public bool NotifyInfoRequested(QaFindingRow f, long telegramId, string question)
+    {
+        if (string.IsNullOrWhiteSpace(_url)) return false;
+
+        Send(new
+        {
+            @event = "finding.info_requested",
+            telegram_id = telegramId,
+            finding_id = f.Id,
+            bug_ref = f.BugRef,
+            project = f.ProjectName,
+            title = f.Title,
+            question,
+        }, f.Id);
+        return true;
+    }
+
+    // Fire-and-forget: tombol di web tidak boleh menunggu atau gagal karena webhook.
+    private void Send(object payload, int findingId)
+    {
         _ = Task.Run(async () =>
         {
             try
@@ -62,11 +103,11 @@ public sealed class QaWebhookNotifier
                 using var res = await _http.SendAsync(req);
                 if (!res.IsSuccessStatusCode)
                     _log.LogWarning("QA webhook mengembalikan {Status} untuk temuan {Id}",
-                        (int)res.StatusCode, f.Id);
+                        (int)res.StatusCode, findingId);
             }
             catch (Exception ex)
             {
-                _log.LogWarning(ex, "QA webhook gagal dikirim untuk temuan {Id}", f.Id);
+                _log.LogWarning(ex, "QA webhook gagal dikirim untuk temuan {Id}", findingId);
             }
         });
     }

@@ -269,6 +269,8 @@ export const createQaFinding = (data) =>
   client.post("/qa-findings", data).then((r) => r.data);
 export const updateQaFinding = (id, data) =>
   client.patch(`/qa-findings/${id}`, data).then((r) => r.data);
+export const askReporter = (id, text) =>
+  client.post(`/qa-findings/${id}/ask-reporter`, { text }).then((r) => r.data);
 export const deleteQaFinding = (id) =>
   client.delete(`/qa-findings/${id}`).then((r) => r.data);
 export const fetchQaPeriods = (params = {}) =>

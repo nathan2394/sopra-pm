@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CaretLeft, Check } from "@phosphor-icons/react";
-import { fetchQaFindings, updateQaFinding } from "@/lib/api";
+import { askReporter, fetchQaFindings, updateQaFinding } from "@/lib/api";
 import {
   envLabel,
   qaCanDev,
@@ -18,6 +18,7 @@ import { ticketStatus, timeAgo } from "@/components/mobile/ticketUi";
 import { markSeen } from "@/components/mobile/ticketSeen";
 import RetestActions from "@/components/mobile/RetestActions";
 import AttachmentPanel from "@/components/AttachmentPanel";
+import AskReporter, { canAskReporter } from "@/components/AskReporter";
 
 const STEPS = ["Reported", "In fix", "Ready to retest", "Closed"];
 const STEP_INDEX = { open: 0, reopened: 0, infix: 1, ready: 2, closed: 4 };
@@ -80,6 +81,23 @@ export default function MobileTicket() {
       toast.error(requestError?.response?.data?.detail || "Couldn't save.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const ask = async (finding, text) => {
+    try {
+      const result = await askReporter(finding.id, text);
+      if (result.telegram_notified)
+        toast.success("Question sent. Reporter notified on Telegram.");
+      else
+        toast.warning("Question saved. Please contact the reporter directly.");
+      await load();
+      return true;
+    } catch (requestError) {
+      toast.error(
+        requestError?.response?.data?.detail || "Could not send the question.",
+      );
+      return false;
     }
   };
 
@@ -215,6 +233,15 @@ export default function MobileTicket() {
             </div>
           )}
         </div>
+
+        {canAskReporter(f, user?.role) && (
+          <AskReporter
+            key={f.id}
+            finding={f}
+            onAsk={ask}
+            className="rounded-xl border border-slate-200 bg-white p-3"
+          />
+        )}
 
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">

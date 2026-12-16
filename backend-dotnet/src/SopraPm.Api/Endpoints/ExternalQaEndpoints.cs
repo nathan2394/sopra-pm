@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using SopraPm.Api.Auth;
@@ -36,6 +37,8 @@ public static class ExternalQaEndpoints
         public string Status { get; init; } = "";
         public DateTime? FoundAt { get; init; }
         public bool IsMine { get; init; }
+        // Jumlah pertanyaan tim di Finding log, hanya untuk temuan milik sendiri.
+        public int QuestionCount { get; init; }
     }
 
     // Detail milik sendiri: tanpa nama dan catatan tim internal.
@@ -68,12 +71,20 @@ public static class ExternalQaEndpoints
         public string? kategori {get; set;}
         public string? Environment {get; set;}
     }
+
+    public sealed class ExternalNoteCreate
+    {
+        public string? Text { get; set; }
+    }
+
     private const int MaxTextLength = 4000;
+    private const int MaxNoteLength = 1000;
+    private const int MaxDescriptionLength = 8000;
     private const int MaxAttachmentsPerFinding = 10;
     private const string VisibleEnvironments = "('Testing','Production')";
 
     // Sama dengan statusOf di frontend/src/lib/qaScore.js.
-    private const string StatusSql =
+    internal const string StatusSql =
         """
         CASE
           WHEN f.RetestStatus IN ('OK','Diluar Lingkup') THEN 'Closed'
@@ -153,7 +164,12 @@ public static class ExternalQaEndpoints
                 $"""
                 SELECT f.Id, f.BugRef, f.ProjectId, p.Name AS ProjectName, f.[Environment],
                        f.Title, f.Kategori, f.Severity, {StatusSql} AS [Status], f.FoundAt,
-                       CASE WHEN f.ReportedByExternalId=@p0 THEN 1 ELSE 0 END AS IsMine
+                       CASE WHEN f.ReportedByExternalId=@p0 THEN 1 ELSE 0 END AS IsMine,
+                       CASE WHEN f.ReportedByExternalId=@p0 THEN
+                           (DATALENGTH(ISNULL(f.[Description], N''))
+                             - DATALENGTH(REPLACE(ISNULL(f.[Description], N''), N'[Question from team - ', N'')))
+                           / DATALENGTH(N'[Question from team - ')
+                       ELSE 0 END AS QuestionCount
                   FROM dbo.QaFindings f
                   JOIN dbo.Projects p ON p.Id = f.ProjectId
                  WHERE {string.Join(" AND ", filters)}
@@ -208,6 +224,7 @@ public static class ExternalQaEndpoints
         {
             await AttachmentEndpoints.RequireAttachmentSchemaAsync(db);
             await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
+            await RequireNotClosedAsync(db, findingId);
 
             if (!request.HasFormContentType)
                 throw ApiException.BadRequest("Expected a multipart/form-data upload");
@@ -258,6 +275,16 @@ public static class ExternalQaEndpoints
 
             if (saved.Count == 0) throw ApiException.BadRequest("No file uploaded");
             return saved;
+        });
+
+        // Info tambahan dari pelapor ditaruh di akhir Finding log, supaya developer
+        // melihatnya di temuan yang sama. Status temuan tidak berubah.
+        ext.MapPost("/qa-findings/{findingId:int}/notes", async (
+            int findingId, ExternalNoteCreate data, HttpContext http, Db db) =>
+        {
+            await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
+            await AppendToLogAsync(db, findingId, data.Text, "Info tambahan", "Additional info");
+            return await DetailAsync(db, findingId);
         });
 
        // Laporan dari eksternal selalu Production. Kategori boleh diisi AI
@@ -369,7 +396,42 @@ public static class ExternalQaEndpoints
             SqlParams.Positional(me.Id, findingId));
         if (own == 0) throw ApiException.NotFound("QA finding not found");
     }
+
+    private static async Task RequireNotClosedAsync(Db db, int findingId)
+    {
+        var status = await db.FetchOneAsync<string>(
+            $"SELECT {StatusSql} FROM dbo.QaFindings f WHERE f.Id=@p0",
+            SqlParams.Positional(findingId));
+        if (status == "Closed") throw ApiException.BadRequest("Laporan ini sudah ditutup.");
+    }
    
+    // Menambah teks di akhir Finding log. Dipakai pelapor (notes) dan tim (ask-reporter).
+    internal static async Task<string> AppendToLogAsync(
+        Db db, int findingId, string? input, string label, string heading)
+    {
+        await RequireNotClosedAsync(db, findingId);
+
+        var text = LimitText(input, label, MaxNoteLength)
+            ?? throw ApiException.BadRequest($"{label} tidak boleh kosong.");
+        var sentAt = DateTime.UtcNow.AddHours(7)
+            .ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture);
+        var note = $"\n\n[{heading} - {sentAt} WIB]\n{text}";
+
+        // Satu UPDATE, supaya dua kiriman bersamaan tidak saling menimpa.
+        var affected = await db.ExecuteAsync(
+            """
+            UPDATE dbo.QaFindings
+               SET [Description] = ISNULL([Description], N'') + @p1
+             WHERE Id=@p0
+               AND DATALENGTH(ISNULL([Description], N'')) / 2 + @p2 <= @p3
+            """,
+            SqlParams.Positional(findingId, note, note.Length, MaxDescriptionLength));
+        if (affected == 0)
+            throw ApiException.BadRequest(
+                $"Finding log sudah mencapai batas {MaxDescriptionLength} karakter.");
+        return text;
+    }
+
     private static async Task<ExternalFindingDetailDto> DetailAsync(Db db, int findingId)
     {
         // Tiap query memakai koneksi sendiri, jadi aman dijalankan bersamaan.
@@ -399,12 +461,12 @@ public static class ExternalQaEndpoints
         };
     }
 
-    private static string? LimitText(string? value, string label)
+    private static string? LimitText(string? value, string label, int max = MaxTextLength)
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
-        if (text.Length > MaxTextLength)
-            throw ApiException.BadRequest($"{label} maksimal {MaxTextLength} karakter.");
+        if (text.Length > max)
+            throw ApiException.BadRequest($"{label} maksimal {max} karakter.");
         return text;
     }
 }

@@ -27,6 +27,7 @@ import {
 import { useAuth } from "@/lib/AuthContext";
 import { dateOf, statusOf, summarizeProject } from "@/lib/qaScore";
 import { Button } from "@/components/ui/button";
+import { canAskReporter } from "@/components/AskReporter";
 import RetestActions from "@/components/mobile/RetestActions";
 import ScoreBreakdown from "@/components/mobile/ScoreBreakdown";
 import ScoreRing from "@/components/mobile/ScoreRing";
@@ -537,6 +538,15 @@ export default function MobileHome() {
                   <p className="mt-1 text-xs text-slate-500">
                     {retestFor.reported_by_name || "—"}
                   </p>
+                  {canAskReporter(retestFor, user?.role) && (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-semibold text-blue-600"
+                      onClick={() => navigate(`/m/tiket/${retestFor.id}`)}
+                    >
+                      Ask reporter
+                    </button>
+                  )}
                 </div>
                 <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">

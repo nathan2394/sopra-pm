@@ -43,6 +43,9 @@ export const fetchExternalFinding = (id) =>
 export const createExternalFinding = (data) =>
   client.post("/qa-findings", data).then((r) => r.data);
 
+export const addExternalNote = (findingId, text) =>
+  client.post(`/qa-findings/${findingId}/notes`, { text }).then((r) => r.data);
+
 export const fetchExternalAttachments = (findingId) =>
   client.get(`/qa-findings/${findingId}/attachments`).then((r) => r.data);
 export const uploadExternalAttachments = (findingId, files) => {

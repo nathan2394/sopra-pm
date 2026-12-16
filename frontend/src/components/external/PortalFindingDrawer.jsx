@@ -10,6 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { filesFromPaste } from "@/components/AttachmentPanel";
 import StatusBadge, {
   formatDate,
@@ -22,6 +23,7 @@ import {
 } from "@/components/external/uploadFiles";
 import { envLabel } from "@/lib/constants";
 import {
+  addExternalNote,
   fetchExternalAttachments,
   fetchExternalAttachmentUrl,
   fetchExternalFinding,
@@ -48,6 +50,10 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
   const [uploading, setUploading] = useState(false);
   const [viewing, setViewing] = useState(null);
   const inputRef = useRef(null);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  // Laporan yang sudah ditutup tidak bisa ditambah teks maupun file.
+  const closed = finding?.status === "Closed";
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +103,8 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
     };
   }, [findingId, reload]);
 
-  const canAdd = filesReady && !uploading && files.length < MAX_FILES;
+  const canAdd =
+    !closed && filesReady && !uploading && files.length < MAX_FILES;
 
   const addFiles = async (picked) => {
     if (!canAdd || !picked.length) return;
@@ -113,6 +120,24 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
       setReload((n) => n + 1);
     }
     failed.forEach((f) => toast.error(f.name, { description: f.message }));
+  };
+
+  const sendNote = async (e) => {
+    e.preventDefault();
+    if (!note.trim() || sending) return;
+    setSending(true);
+    try {
+      setDetail(await addExternalNote(findingId, note.trim()));
+      setNote("");
+      toast.success("Information added");
+    } catch (err) {
+      const message = err?.response?.data?.detail;
+      toast.error(
+        typeof message === "string" ? message : "Could not send. Try again.",
+      );
+    } finally {
+      setSending(false);
+    }
   };
 
   const onPaste = (e) => {
@@ -181,13 +206,42 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
                 ),
             )}
 
+            {detail && !closed && (
+              <form onSubmit={sendNote}>
+                <label
+                  htmlFor="portal-note"
+                  className="text-xs font-medium text-slate-500"
+                >
+                  Additional info
+                </label>
+                <Textarea
+                  id="portal-note"
+                  rows={3}
+                  maxLength={1000}
+                  className="mt-1"
+                  placeholder="Add details that help us understand the problem"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <div className="mt-2 flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!note.trim() || sending}
+                  >
+                    {sending ? "Sending…" : "Send"}
+                  </Button>
+                </div>
+              </form>
+            )}
+
             {filesReady && (
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-xs font-medium text-slate-500">
                     Attachments ({files.length}/{MAX_FILES})
                   </div>
-                  {files.length < MAX_FILES && (
+                  {!closed && files.length < MAX_FILES && (
                     <Button
                       type="button"
                       variant="outline"
@@ -216,7 +270,9 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
                 </div>
                 {files.length === 0 && !filesError && (
                   <div className="mt-1 text-xs text-slate-500">
-                    No attachments yet. You can also paste a screenshot here.
+                    {closed
+                      ? "No attachments."
+                      : "No attachments yet. You can also paste a screenshot here."}
                   </div>
                 )}
                 {filesError && (

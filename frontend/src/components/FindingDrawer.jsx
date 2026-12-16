@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Lock, Trash } from "@phosphor-icons/react";
 import AttachmentPanel from "@/components/AttachmentPanel";
+import AskReporter, { canAskReporter } from "@/components/AskReporter";
 import {
   QA_CHECK_STATUSES,
   envLabel,
@@ -93,6 +94,7 @@ function ViewBody({
   canDev,
   userName,
   onPatch,
+  onAskReporter,
   onDelete,
   actorId,
   onAttachmentsChanged,
@@ -374,6 +376,10 @@ function ViewBody({
           )}
         </section>
 
+        {canAskReporter(finding, user?.role) && (
+          <AskReporter finding={finding} onAsk={onAskReporter} />
+        )}
+
         <section>
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Attachments
@@ -583,6 +589,7 @@ export default function FindingDrawer(props) {
             canDev={props.canDev}
             userName={props.userName}
             onPatch={props.onPatch}
+            onAskReporter={props.onAskReporter}
             onDelete={props.onDelete}
             actorId={props.actorId}
             onAttachmentsChanged={props.onAttachmentsChanged}

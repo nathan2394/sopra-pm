@@ -7,6 +7,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  askReporter,
   createQaFinding,
   deleteQaAttachment,
   deleteQaFinding,
@@ -235,15 +236,22 @@ export default function QaFindings() {
   const canDev = qaCanDev(user?.role);
   const canTester = qaCanTest(user?.role);
 
-  // Developers land on what is waiting for them: Open and Reopened findings.
-  const devDefaultApplied = useRef(false);
+  // Each role lands on what is waiting for them: developers on unfinished
+  // findings, QA on the ones ready to retest.
+  const defaultStatus =
+    canDev && !canTester
+      ? "Perlu dikerjakan"
+      : qaCanRetest(user?.role)
+        ? "Ready to retest"
+        : "";
+  const defaultApplied = useRef(false);
   useEffect(() => {
-    if (canDev && !canTester && !devDefaultApplied.current) {
-      devDefaultApplied.current = true;
-      setDraft((current) => ({ ...current, status: "Perlu dikerjakan" }));
-      setApplied((current) => ({ ...current, status: "Perlu dikerjakan" }));
+    if (defaultStatus && !defaultApplied.current) {
+      defaultApplied.current = true;
+      setDraft((current) => ({ ...current, status: defaultStatus }));
+      setApplied((current) => ({ ...current, status: defaultStatus }));
     }
-  }, [canDev, canTester]);
+  }, [defaultStatus]);
 
   const projectRows = useMemo(() => {
     const grouped = new Map();
@@ -339,6 +347,8 @@ export default function QaFindings() {
         severity: QA_KATEGORI_SEVERITY[newRow.kategori] || "Medium",
       });
       setNewRow(null);
+      // A new finding is Open, so this filter would hide it right after saving.
+      if (applied.status === "Ready to retest") setFilter("status", "");
       toast.success(`New finding added to ${logName}`);
       if (pendingFiles.length) {
         try {
@@ -533,7 +543,7 @@ export default function QaFindings() {
       if (applied.status) {
         const key = statusOf(finding).key;
         if (applied.status === "Perlu dikerjakan") {
-          if (key !== "open" && key !== "reopened") return false;
+          if (!["open", "infix", "reopened"].includes(key)) return false;
         } else if (statusOf(finding).label !== applied.status) return false;
       }
       if (applied.turn && turnOf(finding)?.key !== applied.turn) return false;
@@ -1239,6 +1249,25 @@ export default function QaFindings() {
       toast.error(
         requestError?.response?.data?.detail || "Could not save the changes.",
       );
+    }
+  };
+
+  const askExternalReporter = async (finding, text) => {
+    try {
+      const result = await askReporter(finding.id, text);
+      setFindings((current) =>
+        current.map((item) => (item.id === finding.id ? result.finding : item)),
+      );
+      if (result.telegram_notified)
+        toast.success("Question sent. Reporter notified on Telegram.");
+      else
+        toast.warning("Question saved. Please contact the reporter directly.");
+      return true;
+    } catch (requestError) {
+      toast.error(
+        requestError?.response?.data?.detail || "Could not send the question.",
+      );
+      return false;
     }
   };
 
@@ -2060,6 +2089,7 @@ export default function QaFindings() {
         userName={user?.name}
         userRole={user?.role}
         onPatch={patchWithUndo}
+        onAskReporter={askExternalReporter}
         onDelete={remove}
         actorId={user?.id}
         onAttachmentsChanged={load}
