@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Dapper;
 using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
@@ -19,6 +20,12 @@ public static class ExternalMemberEndpoints
         public int ProjectCount { get; init; }
         public bool TelegramLinked { get; init; }
         public List<int> ProjectIds { get; set; } = new();
+
+        // Ringkasan laporan dari dbo.QaFindings.ReportedByExternalId.
+        public int ReportCount { get; init; }
+        public int OpenCount { get; init; }
+        [JsonIgnore] public DateTime? LastReport { get; init; }
+        public string? LastReportAt => RowHelpers.Iso(LastReport);
     }
 
     private sealed class MemberLink
@@ -50,8 +57,22 @@ public static class ExternalMemberEndpoints
                 SELECT u.Id, u.Name, u.Email,
                        (SELECT COUNT(*) FROM dbo.ProjectMembers pm
                          WHERE pm.ExternalUserId = u.Id) AS ProjectCount,
-                       CAST(CASE WHEN u.TelegramId IS NULL THEN 0 ELSE 1 END AS bit) AS TelegramLinked
+                       CAST(CASE WHEN u.TelegramId IS NULL THEN 0 ELSE 1 END AS bit) AS TelegramLinked,
+                       ISNULL(r.ReportCount, 0) AS ReportCount,
+                       ISNULL(r.OpenCount, 0) AS OpenCount,
+                       r.LastReport
                   FROM dbo.ExternalUsers u
+                  LEFT JOIN (
+                       -- Closed = retest OK atau di luar lingkup (sama dengan statusOf di FE).
+                       SELECT ReportedByExternalId,
+                              COUNT(*) AS ReportCount,
+                              SUM(CASE WHEN RetestStatus IN (N'OK', N'Diluar Lingkup')
+                                       THEN 0 ELSE 1 END) AS OpenCount,
+                              MAX(CreatedAt) AS LastReport
+                         FROM dbo.QaFindings
+                        WHERE ReportedByExternalId IS NOT NULL
+                        GROUP BY ReportedByExternalId
+                  ) r ON r.ReportedByExternalId = u.Id
                  ORDER BY u.Name
                 """)).ToList();
 

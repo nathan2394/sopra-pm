@@ -13,13 +13,18 @@ namespace SopraPm.Api.Endpoints;
 /// </summary>
 public static class BotEndpoints
 {
-    // Token bot sengaja pendek; bot meminta yang baru bila perlu.
+    // Token bot berlaku 7 hari; bot meminta yang baru lewat identify.
     private const int TokenMinutes = 10080;
 
     public sealed class BotIdentifyRequest
     {
         public long? TelegramId { get; set; }
         public string? Email { get; set; }
+    }
+
+    public sealed class BotLogoutRequest
+    {
+        public long? TelegramId { get; set; }
     }
 
     public sealed class BotIdentifyResponse
@@ -76,6 +81,23 @@ public static class BotEndpoints
                 SqlParams.Positional(telegramId))
                 ?? throw ApiException.NotFound("External user not found");
             return Ok(auth, row);
+        });
+
+        // Pelapor melepas tautan Telegram dari bot. Jawabannya selalu sama,
+        // supaya orang tidak bisa mengecek ID mana yang tertaut.
+        app.MapPost("/api/bot/logout", async (
+            BotLogoutRequest data, HttpContext http, Db db, IConfiguration cfg) =>
+        {
+            RequireBotKey(http, cfg);
+            await ExternalSchema.RequireAsync(db);
+
+            if (data.TelegramId is null or <= 0)
+                throw ApiException.BadRequest("telegram_id wajib diisi.");
+
+            await db.ExecuteAsync(
+                "UPDATE dbo.ExternalUsers SET TelegramId=NULL WHERE TelegramId=@p0",
+                SqlParams.Positional(data.TelegramId.Value));
+            return Results.Ok(new { ok = true });
         });
     }
 
