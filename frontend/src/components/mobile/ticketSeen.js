@@ -1,4 +1,5 @@
 import { dateOf, statusOf } from "@/lib/qaScore";
+import { splitLog } from "@/components/LogMessages";
 
 /**
  * "Baru" markers for the mobile tickets, kept in this browser only. Nothing here
@@ -91,7 +92,12 @@ export function notificationOf(finding, isDev) {
     return {
       at,
       title: `Finding ${finding.bug_ref} reopened`,
-      body: finding.retest_note || finding.title,
+      body:
+        splitLog(finding.description)
+          .messages.filter((m) => m.heading === "Rejected")
+          .pop()?.body ||
+        finding.retest_note ||
+        finding.title,
     };
   return {
     at,

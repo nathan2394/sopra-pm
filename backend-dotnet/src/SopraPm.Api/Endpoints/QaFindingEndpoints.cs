@@ -212,7 +212,20 @@ public static class QaFindingEndpoints
             if (body.Any(f => f.Key is "check_status" or "check_note"))
                 await ProjectAccess.RequireDevAsync(db, actor, projectId);
             if (body.Any(f => f.Key is "retest_status" or "retest_note"))
-                await ProjectAccess.RequireRetestAsync(db, actor, projectId);
+            {
+                if (existing.ReportedByRole != "Eksternal")
+                    await ProjectAccess.RequireRetestAsync(db, actor, projectId);
+                else
+                {
+                    // Laporan pelapor: tim hanya boleh menutup kalau pelapor tidak menjawab.
+                    await ProjectAccess.RequireProjectManagerAsync(db, actor);
+                    var current = await db.FetchOneAsync<string>(
+                        $"SELECT {ExternalQaEndpoints.StatusSql} FROM dbo.QaFindings f WHERE f.Id=@p0",
+                        SqlParams.Positional(findingId));
+                    if (body["retest_status"]?.GetValue<string>() != "OK" || current != "Ready to retest")
+                        throw ApiException.Forbidden("Laporan ini menunggu keputusan pelapor.");
+                }
+            }
             if (body.Any(f => f.Key is not ("check_status" or "check_note" or "retest_status" or "retest_note")))
                 await ProjectAccess.RequireTesterAsync(db, actor, projectId);
 
@@ -295,7 +308,19 @@ public static class QaFindingEndpoints
 
             Set("environment", "[Environment]");
             Set("title", "Title");
-            Set("description", "[Description]");
+            // Hanya tulisan asli yang diganti; pesan sesudahnya selalu dari database,
+            // supaya info pelapor yang baru masuk tidak tertimpa teks lama dari layar.
+            var editsDescription = body.TryGetPropertyValue("description", out var descriptionNode);
+            var oldDescription = existing.Description ?? "";
+            var newDescription = oldDescription;
+            if (editsDescription)
+            {
+                var sent = descriptionNode?.GetValue<string>() ?? "";
+                newDescription = sent[..ExternalQaEndpoints.LogStart(sent)]
+                    + oldDescription[ExternalQaEndpoints.LogStart(oldDescription)..];
+                fields.Add($"[Description]={SqlParams.Name(values.Count)}");
+                values.Add(newDescription);
+            }
             Set("steps_to_reproduce", "StepsToReproduce");
             Set("expected_result", "ExpectedResult");
             Set("actual_result", "ActualResult");
@@ -315,11 +340,7 @@ public static class QaFindingEndpoints
             Set("check_note", "CheckNote");
             // Editing the Log Temuan re-stamps Tgl Test, so the column shows when
             // the text last changed. Saving identical text is not an edit.
-            if (body.TryGetPropertyValue("description", out var descriptionNode)
-                && !string.Equals(
-                    descriptionNode?.GetValue<string>() ?? "",
-                    existing.Description ?? "",
-                    StringComparison.Ordinal))
+            if (!string.Equals(newDescription, oldDescription, StringComparison.Ordinal))
             {
                 fields.Add($"FoundAt={SqlParams.Name(values.Count)}");
                 values.Add(DateTime.UtcNow);
@@ -395,14 +416,48 @@ public static class QaFindingEndpoints
                     ? await ReporterProgressAsync(db, findingId)
                     : null;
 
+            // Alasan NOK ikut ditulis ke Finding log supaya dibaca di satu tempat.
+            var reason = body.TryGetPropertyValue("retest_note", out var reasonNode)
+                ? reasonNode?.GetValue<string>()?.Trim()
+                : null;
+            var rejected = !string.IsNullOrEmpty(reason)
+                && (retestStatus == "NOK"
+                    || (retestStatus is null && existing.RetestStatus == "NOK"
+                        && reason != existing.RetestNote?.Trim()));
+            string? rejectNote = null;
+            if (rejected)
+            {
+                rejectNote = ExternalQaEndpoints.LogNote(
+                    reason, "Alasan NOK", "Rejected", ExternalQaEndpoints.SenderLabel(actor.Role));
+                // Dicek sebelum menyimpan, supaya retest tidak tersimpan setengah.
+                if (newDescription.Length + rejectNote.Length > ExternalQaEndpoints.MaxDescriptionLength)
+                    throw ApiException.BadRequest(
+                        $"Finding log sudah mencapai batas {ExternalQaEndpoints.MaxDescriptionLength} karakter.");
+            }
+
             if (fields.Count > 0)
             {
                 values.Add(findingId);
+                var where = $"Id={SqlParams.Name(values.Count - 1)}";
+                // Ditolak kalau ada pesan masuk di sela membaca dan menyimpan.
+                if (editsDescription)
+                {
+                    values.Add(oldDescription);
+                    where += $" AND ISNULL([Description], N'')={SqlParams.Name(values.Count - 1)}";
+                }
                 var affected = await db.ExecuteAsync(
-                    $"UPDATE dbo.QaFindings SET {string.Join(", ", fields)} WHERE Id={SqlParams.Name(values.Count - 1)}",
+                    $"UPDATE dbo.QaFindings SET {string.Join(", ", fields)} WHERE {where}",
                     SqlParams.Positional(values));
-                if (affected == 0) throw ApiException.NotFound("QA finding not found");
+                if (affected == 0)
+                    throw editsDescription
+                        ? ApiException.BadRequest("Finding log baru saja berubah. Muat ulang halaman.")
+                        : ApiException.NotFound("QA finding not found");
             }
+            // Terpisah supaya tanggal temuan (FoundAt) tidak ikut berubah.
+            if (rejectNote is not null)
+                await db.ExecuteAsync(
+                    "UPDATE dbo.QaFindings SET [Description]=ISNULL([Description], N'') + @p1 WHERE Id=@p0",
+                    SqlParams.Positional(findingId, rejectNote));
 
             var updated = await FetchFindingAsync(db, findingId);
             // Retest OK pada temuan pelapor eksternal yang sudah tertaut Telegram.
@@ -448,7 +503,8 @@ public static class QaFindingEndpoints
                 ?? throw ApiException.BadRequest("Temuan ini bukan dari pelapor eksternal.");
 
             var question = await ExternalQaEndpoints.AppendToLogAsync(
-                db, findingId, data.Text, "Pertanyaan", "Question from team");
+                db, findingId, data.Text, "Pertanyaan", "Question from team",
+                ExternalQaEndpoints.SenderLabel(http.CurrentUser().Role));
             var updated = await FetchFindingAsync(db, findingId);
             var notified = reporter.TelegramId is long telegramId
                 && notifier.NotifyInfoRequested(updated, telegramId, question);

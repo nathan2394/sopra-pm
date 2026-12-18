@@ -29,19 +29,10 @@ public static class ExternalAuthEndpoints
         {
             await ExternalSchema.RequireAsync(db);
 
-            var name = (data.Name ?? "").Trim();
-            var email = NormalizeEmail(data.Email);
+            var name = ValidName(data.Name);
+            var email = ValidEmail(data.Email);
             var password = data.Password ?? "";
-
-            if (name.Length == 0 || name.Length > MaxNameLength)
-                throw ApiException.BadRequest($"Nama wajib diisi, maksimal {MaxNameLength} karakter.");
-            if (email.Length > MaxEmailLength
-                || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
-                throw ApiException.BadRequest("Format email tidak valid.");
-            if (password.Length < MinPasswordLength
-                || Encoding.UTF8.GetByteCount(password) > MaxPasswordBytes)
-                throw ApiException.BadRequest(
-                    $"Password minimal {MinPasswordLength} dan maksimal {MaxPasswordBytes} karakter.");
+            CheckPassword(password);
 
             int id;
             try
@@ -79,6 +70,32 @@ public static class ExternalAuthEndpoints
 
     private static string NormalizeEmail(string? email) =>
         (email ?? "").Trim().ToLowerInvariant();
+
+    // Dipakai juga oleh admin saat mengubah akun (ExternalMemberEndpoints).
+    internal static string ValidName(string? value)
+    {
+        var name = (value ?? "").Trim();
+        if (name.Length == 0 || name.Length > MaxNameLength)
+            throw ApiException.BadRequest($"Nama wajib diisi, maksimal {MaxNameLength} karakter.");
+        return name;
+    }
+
+    internal static string ValidEmail(string? value)
+    {
+        var email = NormalizeEmail(value);
+        if (email.Length > MaxEmailLength
+            || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
+            throw ApiException.BadRequest("Format email tidak valid.");
+        return email;
+    }
+
+    internal static void CheckPassword(string password)
+    {
+        if (password.Length < MinPasswordLength
+            || Encoding.UTF8.GetByteCount(password) > MaxPasswordBytes)
+            throw ApiException.BadRequest(
+                $"Password minimal {MinPasswordLength} dan maksimal {MaxPasswordBytes} karakter.");
+    }
 
     private static ExternalLoginResponse SignIn(ExternalUserRow row, AuthService authService) => new()
     {

@@ -168,12 +168,12 @@ export default function Login() {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          {/* <p className="mt-6 text-center text-xs text-slate-500">
             Pelapor eksternal?{" "}
             <Link to="/register" className="text-blue-600 hover:underline">
               Daftar di sini
             </Link>
-          </p>
+          </p> */}
 
           <p className="mt-2 text-center text-xs text-slate-400">
             Accounts are provisioned by an admin. Contact your PM lead if you

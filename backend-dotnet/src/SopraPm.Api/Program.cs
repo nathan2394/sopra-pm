@@ -150,6 +150,7 @@ api.MapQaFindingEndpoints();
 api.MapQaPeriodEndpoints();
 api.MapExternalMemberEndpoints();
 api.MapBotAdminEndpoints();
+api.MapIdeaEndpoints();
 
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 

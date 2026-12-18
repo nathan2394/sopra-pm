@@ -32,14 +32,14 @@ export default function RetestActions({ busy, onRetest }) {
           disabled={busy}
           onClick={() => send("NOK")}
         >
-          ✕ Still failing
+          NOK
         </Button>
         <Button
           className="h-12 bg-green-600 hover:bg-green-700"
           disabled={busy}
           onClick={() => send("OK")}
         >
-          ✓ Fixed
+          OK
         </Button>
       </div>
       <button
@@ -52,14 +52,14 @@ export default function RetestActions({ busy, onRetest }) {
       {more && (
         <div className="grid grid-cols-2 gap-3">
           <Button variant="outline" disabled={busy} onClick={() => send("Confirm")}>
-            Confirmed
+            Confirm
           </Button>
           <Button
             variant="outline"
             disabled={busy}
             onClick={() => send("Diluar Lingkup")}
           >
-            Out of scope
+            Diluar Lingkup
           </Button>
         </div>
       )}

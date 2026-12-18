@@ -6,16 +6,20 @@ import {
   CaretRight,
   DownloadSimple,
   MagnifyingGlass,
+  PencilSimple,
   Plus,
   TelegramLogo,
+  Trash,
   Users,
 } from "@phosphor-icons/react";
 import {
+  deleteExternalUser,
   fetchExternalUsers,
   fetchProjects,
   fetchProjectExternalMembers,
   saveProjectExternalMembers,
   unlinkExternalTelegram,
+  updateExternalUser,
 } from "@/lib/api";
 import { isAdminRole } from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
@@ -151,6 +155,16 @@ function LastReport({ iso }) {
   );
 }
 
+function AcctField({ label, hint, children }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-slate-600">{label}</span>
+      {children}
+      {hint && <span className="block text-[11px] text-slate-400">{hint}</span>}
+    </label>
+  );
+}
+
 function Stat({ label, children }) {
   return (
     <div className="min-w-0 flex-1 px-3 py-2">
@@ -181,6 +195,8 @@ export default function ExternalReporters() {
   const [projectSearch, setProjectSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [acct, setAcct] = useState({ name: "", email: "", password: "" });
+  const [editingAcct, setEditingAcct] = useState(false);
 
   const load = async () => {
     try {
@@ -273,6 +289,13 @@ export default function ExternalReporters() {
     [projects],
   );
 
+  // Form akun diisi ulang setiap panel dibuka untuk akun lain.
+  useEffect(() => {
+    if (selected)
+      setAcct({ name: selected.name, email: selected.email, password: "" });
+    setEditingAcct(false);
+  }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!allowed) return <Navigate to="/" replace />;
 
   const openUser = (u) => {
@@ -281,12 +304,39 @@ export default function ExternalReporters() {
     setProjectSearch("");
   };
 
+  const acctDirty =
+    Boolean(selected) &&
+    (acct.name.trim() !== selected.name ||
+      acct.email.trim().toLowerCase() !== selected.email ||
+      acct.password !== "");
+
   const save = async () => {
     const before = membership[selected.id] || [];
     const changed = projects.filter(
       (p) => before.includes(p.id) !== picked.includes(p.id),
     );
     setBusy(true);
+    if (acctDirty) {
+      const payload = {};
+      if (acct.name.trim() !== selected.name) payload.name = acct.name.trim();
+      if (acct.email.trim().toLowerCase() !== selected.email)
+        payload.email = acct.email.trim();
+      if (acct.password) payload.password = acct.password;
+      try {
+        const updated = await updateExternalUser(selected.id, payload);
+        setSelected((current) => ({
+          ...current,
+          name: updated.name,
+          email: updated.email,
+        }));
+        setAcct({ name: updated.name, email: updated.email, password: "" });
+      } catch (e) {
+        // Proyek tidak disimpan bila akun gagal, supaya admin bisa memperbaiki isian dulu.
+        toast.error(errorText(e, "Couldn't save the account"));
+        setBusy(false);
+        return;
+      }
+    }
     const failed = [];
     for (const p of changed) {
       try {
@@ -303,7 +353,7 @@ export default function ExternalReporters() {
     setBusy(false);
     if (failed.length) toast.error(`Couldn't save: ${failed.join(", ")}`);
     else {
-      toast.success("Projects saved");
+      toast.success("Changes saved");
       setSelected(null);
     }
   };
@@ -323,6 +373,26 @@ export default function ExternalReporters() {
       await load();
     } catch (e) {
       toast.error(errorText(e, "Couldn't unlink Telegram"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeAccount = async () => {
+    if (
+      !window.confirm(
+        `Delete ${selected.name}? The account and its project access are removed. This cannot be undone.`,
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      await deleteExternalUser(selected.id);
+      toast.success("Account deleted");
+      setSelected(null);
+      await load();
+    } catch (e) {
+      toast.error(errorText(e, "Couldn't delete the account"));
     } finally {
       setBusy(false);
     }
@@ -603,7 +673,7 @@ export default function ExternalReporters() {
               <SheetHeader className="text-left">
                 <div className="flex items-center gap-3">
                   <Initials name={selected.name} size="h-11 w-11 text-sm" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <SheetTitle className="truncate">
                       {selected.name}
                     </SheetTitle>
@@ -611,8 +681,76 @@ export default function ExternalReporters() {
                       {selected.email}
                     </SheetDescription>
                   </div>
+                  {!editingAcct && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mr-6 shrink-0"
+                      onClick={() => setEditingAcct(true)}
+                      data-testid="external-edit"
+                    >
+                      <PencilSimple size={14} /> Edit
+                    </Button>
+                  )}
                 </div>
               </SheetHeader>
+
+              {editingAcct && (
+                <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase text-slate-500">
+                      Edit account
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAcct({
+                          name: selected.name,
+                          email: selected.email,
+                          password: "",
+                        });
+                        setEditingAcct(false);
+                      }}
+                      className="text-xs font-semibold text-slate-500 hover:text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <AcctField label="Name">
+                    <Input
+                      value={acct.name}
+                      onChange={(e) =>
+                        setAcct((a) => ({ ...a, name: e.target.value }))
+                      }
+                      className="h-9 text-sm"
+                      data-testid="external-edit-name"
+                    />
+                  </AcctField>
+                  <AcctField label="Email">
+                    <Input
+                      type="email"
+                      value={acct.email}
+                      onChange={(e) =>
+                        setAcct((a) => ({ ...a, email: e.target.value }))
+                      }
+                      className="h-9 text-sm"
+                      data-testid="external-edit-email"
+                    />
+                  </AcctField>
+                  <AcctField label="New password" hint="Leave blank to keep the current password.">
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      value={acct.password}
+                      onChange={(e) =>
+                        setAcct((a) => ({ ...a, password: e.target.value }))
+                      }
+                      className="h-9 text-sm"
+                      data-testid="external-edit-password"
+                    />
+                  </AcctField>
+                </div>
+              )}
 
               <div className="flex divide-x divide-slate-200 rounded-lg border border-slate-200">
                 <Stat label="Reports">{selected.report_count || 0}</Stat>
@@ -713,16 +851,30 @@ export default function ExternalReporters() {
                 </div>
               </div>
 
-              <div className="flex gap-2 border-t border-slate-200 pt-3">
+              <div className="flex items-center gap-2 border-t border-slate-200 pt-3">
+                <Button
+                  variant="ghost"
+                  className="text-red-600 hover:bg-red-50 hover:text-red-700 disabled:text-slate-400"
+                  onClick={removeAccount}
+                  disabled={busy || (selected.report_count || 0) > 0}
+                  title={
+                    (selected.report_count || 0) > 0
+                      ? `Has ${selected.report_count} reports, so it can't be deleted`
+                      : "Delete this account"
+                  }
+                  data-testid="external-delete"
+                >
+                  <Trash size={16} /> Delete
+                </Button>
+                <div className="flex-1" />
                 <Button
                   variant="outline"
-                  className="flex-1"
                   onClick={() => setSelected(null)}
                   disabled={busy}
                 >
                   Cancel
                 </Button>
-                <Button className="flex-1" onClick={save} disabled={busy}>
+                <Button onClick={save} disabled={busy}>
                   {busy ? "Saving…" : "Save changes"}
                 </Button>
               </div>

@@ -80,7 +80,7 @@ export function formatStamp(iso) {
   if (Number.isNaN(date.getTime())) return "—";
   const pad = (value) => String(value).padStart(2, "0");
   const month = date.toLocaleDateString("en-US", { month: "short" });
-  return `${pad(date.getDate())} / ${month} / ${date.getFullYear()}\n${pad(
+  return `${pad(date.getDate())} ${month} ${date.getFullYear()}\n${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

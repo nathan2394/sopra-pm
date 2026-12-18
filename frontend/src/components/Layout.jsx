@@ -21,6 +21,7 @@ import {
   X,
   Bug,
   UserCircle,
+  Lightbulb,
 } from "@phosphor-icons/react";
 
 const NAV_GROUPS = [
@@ -105,6 +106,14 @@ const NAV_GROUPS = [
         testId: "nav-quality",
         hint: "Testing and production findings with QA ownership",
       },
+      {
+        to: "/ideas",
+        label: "Ideas",
+        icon: Lightbulb,
+        testId: "nav-ideas",
+        hint: "Monthly ideas from external reporters",
+        adminOnly: true,
+      },
     ],
   },
   {
@@ -166,6 +175,7 @@ const TITLES = {
   "/team": "Team & Ownership",
   "/external": "External Reporters",
   "/quality": "QA & Bug Control",
+  "/ideas": "Ideas",
 };
 
 const SIDEBAR_COLLAPSED_KEY = "sopra_pm_sidebar_collapsed";

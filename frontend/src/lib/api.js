@@ -257,8 +257,23 @@ export const saveProjectExternalMembers = (projectId, ids) =>
   client
     .put(`/projects/${projectId}/external-members`, { external_user_ids: ids })
     .then((r) => r.data);
+export const updateExternalUser = (userId, data) =>
+  client.patch(`/external-users/${userId}`, data).then((r) => r.data);
+export const deleteExternalUser = (userId) =>
+  client.delete(`/external-users/${userId}`).then((r) => r.data);
 export const unlinkExternalTelegram = (userId) =>
   client.delete(`/external-users/${userId}/telegram`).then((r) => r.data);
+// Ideas: usulan ide bulanan dari pelapor eksternal.
+export const fetchIdeaPeriods = () =>
+  client.get("/ideas/periods").then((r) => r.data);
+export const fetchIdeaStats = (period) =>
+  client.get("/ideas/stats", { params: { period } }).then((r) => r.data);
+export const fetchIdeas = (period) =>
+  client.get("/ideas", { params: { period } }).then((r) => r.data);
+export const fetchIdeaSummary = (period) =>
+  client.get("/ideas/summaries", { params: { period } }).then((r) => r.data);
+export const requestIdeaSummary = (period) =>
+  client.post("/ideas/summaries/request", { period }).then((r) => r.data);
 export const fetchProjectSummary = (id) =>
   client.get(`/projects/${id}/summary`).then((r) => r.data);
 

@@ -5,6 +5,7 @@ import {
   envLabel,
   qaCanDev,
   qaCanRetest,
+  qaCanTest,
   QA_KATEGORI_LABEL,
   QA_KATEGORI_TONE,
   QA_TONE,
@@ -22,11 +23,15 @@ const FILTERS = [
   ["closed", "Closed"],
 ];
 
+// Laporan pelapor eksternal di-acc pelapornya, bukan QA.
+const waitsReporter = (finding) => finding.reported_by_role === "Eksternal";
+
 export default function MobileTickets() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isDev = qaCanDev(user?.role);
   const canRetest = qaCanRetest(user?.role);
+  const canTest = qaCanTest(user?.role);
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -43,19 +48,23 @@ export default function MobileTickets() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Testers see what they reported; developers see every ticket.
+  // Developers see every ticket; testers see their own and external reports.
   const tickets = useMemo(() => {
     const mine = isDev
       ? findings
-      : findings.filter((f) => Number(f.reported_by_id) === Number(user?.id));
+      : findings.filter(
+          (f) =>
+            Number(f.reported_by_id) === Number(user?.id) ||
+            (canTest && f.reported_by_role === "Eksternal"),
+        );
     return mine
       .map((f) => ({ f, status: ticketStatus(f) }))
       .sort((a, b) => {
-        const ra = a.status.key === "ready" ? 0 : 1;
-        const rb = b.status.key === "ready" ? 0 : 1;
+        const ra = a.status.key === "ready" && !waitsReporter(a.f) ? 0 : 1;
+        const rb = b.status.key === "ready" && !waitsReporter(b.f) ? 0 : 1;
         return ra - rb || b.f.id - a.f.id;
       });
-  }, [findings, isDev, user?.id]);
+  }, [findings, isDev, canTest, user?.id]);
 
   // One read of the seen-record per render; a ticket is "New" until it is opened.
   const seen = user?.id ? seenRecord(user.id) : null;
@@ -73,7 +82,7 @@ export default function MobileTickets() {
     <div className="pb-6" data-testid="mobile-tickets">
       <header className="bg-white px-4 pb-3 pt-6">
         <h1 className="text-xl font-bold text-slate-900">
-          {isDev ? "Findings" : "My findings"}
+          {isDev || canTest ? "Findings" : "My findings"}
         </h1>
         <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
           {FILTERS.map(([key, label]) => (
@@ -116,7 +125,7 @@ export default function MobileTickets() {
                 e.key === "Enter" && navigate(`/m/tiket/${f.id}`)
               }
               className={`cursor-pointer rounded-xl bg-white p-3 ${
-                status.key === "ready"
+                status.key === "ready" && !waitsReporter(f)
                   ? "border-2 border-orange-400"
                   : "border border-slate-200"
               }`}
@@ -151,11 +160,20 @@ export default function MobileTickets() {
                   {QA_KATEGORI_LABEL[f.kategori] || f.kategori}
                 </span>
                 <span>{envLabel(f.environment)}</span>
+                {f.reported_by_role === "Eksternal" && (
+                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                    External
+                  </span>
+                )}
               </div>
               <div className="mt-1.5 text-xs text-slate-500">
-                {ticketNote(f)}
+                {status.key === "ready" && waitsReporter(f)
+                  ? "Waiting for reporter"
+                  : ticketNote(f)}
               </div>
-              {status.key === "ready" && canRetest && (
+              {status.key === "ready" &&
+                canRetest &&
+                f.reported_by_role !== "Eksternal" && (
                 <Button
                   className="mt-3 w-full"
                   onClick={(e) => {

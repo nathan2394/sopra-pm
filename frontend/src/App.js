@@ -20,6 +20,7 @@ import Projects from "@/pages/Projects";
 import ProjectDetail from "@/pages/ProjectDetail";
 import QaFindings from "@/pages/QaFindings";
 import ExternalReporters from "@/pages/ExternalReporters";
+import Ideas from "@/pages/Ideas";
 import ExternalPortal from "@/pages/portal/ExternalPortal";
 
 // cek device mobile
@@ -78,6 +79,7 @@ function App() {
               <Route path="/roadmap" element={<Roadmap />} />
               <Route path="/team" element={<Team />} />
               <Route path="/external" element={<ExternalReporters />} />
+              <Route path="/ideas" element={<Ideas />} />
               <Route
                 path="/quality"
                 element={

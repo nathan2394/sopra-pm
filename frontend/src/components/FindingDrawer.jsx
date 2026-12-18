@@ -12,8 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Lock, Trash } from "@phosphor-icons/react";
+import DrawerTabs from "@/components/DrawerTabs";
 import AttachmentPanel from "@/components/AttachmentPanel";
-import AskReporter, { canAskReporter } from "@/components/AskReporter";
+import { canAskReporter } from "@/components/AskReporter";
+import ChatThread from "@/components/ChatThread";
 import {
   QA_CHECK_STATUSES,
   envLabel,
@@ -28,6 +30,7 @@ import {
 } from "@/lib/constants";
 import { buildTimeline, formatStamp, statusOf } from "@/lib/qaScore";
 import { useAuth } from "@/lib/AuthContext";
+import { splitLog } from "@/components/LogMessages";
 
 const fmt = (iso) => (iso ? formatStamp(iso).replace("\n", " ") : "—");
 const fmtDate = (date) =>
@@ -82,12 +85,14 @@ function ReadField({ label, children }) {
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>
-      <div className="whitespace-pre-line">{children || "—"}</div>
+      <div className="whitespace-pre-line break-words">{children || "—"}</div>
     </div>
   );
 }
 
 function ViewBody({
+  tab,
+  setTab,
   finding,
   no,
   canTester,
@@ -101,24 +106,27 @@ function ViewBody({
   onClose,
 }) {
   const [title, setTitle] = useState(finding.title || "");
-  const [description, setDescription] = useState(finding.description || "");
+  // Yang bisa diedit hanya tulisan asli; pesan sesudahnya ditempel lagi saat simpan.
+  const log = splitLog(finding.description);
+  const [description, setDescription] = useState(log.original);
   const [kategori, setKategori] = useState(finding.kategori);
   const [retestStatus, setRetestStatus] = useState(finding.retest_status);
   const [retestNote, setRetestNote] = useState(finding.retest_note || "");
   const [checkStatus, setCheckStatus] = useState(
     finding.check_status || "In progress",
   );
-  const [checkNote, setCheckNote] = useState(finding.check_note || "");
   const [busy, setBusy] = useState(false);
   const { user } = useAuth();
-  const canRetest = qaCanRetest(user?.role);
+  // Laporan pelapor eksternal di-acc oleh pelapornya, bukan QA.
+  const external = finding.reported_by_role === "Eksternal";
+  const canRetest = !external && qaCanRetest(user?.role);
   const canEditTest = canTester && !isAdminRole(user?.role);
   const status = statusOf(finding);
   const timeline = buildTimeline(finding);
 
   const diffs = [
     ["title", title, finding.title || ""],
-    ["description", description, finding.description || ""],
+    ["description", description + log.tail, finding.description || ""],
     ["kategori", kategori, finding.kategori],
     ["retest_status", retestStatus, finding.retest_status],
     ["retest_note", retestNote, finding.retest_note || ""],
@@ -133,9 +141,12 @@ function ViewBody({
       payload[key] = next;
       undo[key] = current;
     });
+    // NOK ulang: kirim lagi statusnya supaya temuan kembali Reopened.
+    if (payload.retest_note !== undefined && retestStatus === "NOK")
+      payload.retest_status = "NOK";
     if (
       (payload.title !== undefined && !payload.title.trim()) ||
-      (payload.description !== undefined && !payload.description.trim())
+      (payload.description !== undefined && !description.trim())
     ) {
       toast.error("Menu and Finding log cannot be empty.");
       return;
@@ -153,11 +164,9 @@ function ViewBody({
   // even when unchanged so the stamp moves past a NOK retest.
   const saveDev = async () => {
     const send = checkStatus === "Done";
-    const noteChanged = checkNote !== (finding.check_note || "");
     const payload = {};
     if (send || checkStatus !== (finding.check_status || ""))
       payload.check_status = checkStatus;
-    if (noteChanged) payload.check_note = checkNote;
     if (!Object.keys(payload).length) {
       toast("No changes.");
       return;
@@ -171,11 +180,66 @@ function ViewBody({
     setBusy(false);
   };
 
+  const closeForReporter = async () => {
+    if (!window.confirm("Close this report without the reporter's answer?"))
+      return;
+    setBusy(true);
+    await onPatch(finding, { retest_status: "OK" }, `Finding ${no} closed`);
+    setBusy(false);
+  };
+
+  // Hasil retest untuk yang tidak bisa mengisinya; kosong kalau belum ada.
+  const retestInfo = !canRetest && (
+    <>
+      {finding.retest_at && (
+        <div className="grid grid-cols-2 gap-3 text-sm text-slate-800">
+          <div>
+            <div className="text-xs text-slate-500">Retest status</div>
+            <Pill
+              tone={
+                finding.retest_status === "OK"
+                  ? "green"
+                  : finding.retest_status === "NOK"
+                    ? "red"
+                    : "gray"
+              }
+            >
+              {finding.retest_status}
+            </Pill>
+          </div>
+          <ReadField label="Retested by">
+            {`${finding.retest_by_name || (external ? "Reporter" : "—")} · ${fmt(finding.retest_at)}`}
+          </ReadField>
+        </div>
+      )}
+      {!external && finding.retest_note && (
+        <ReadField label="Retest note">{finding.retest_note}</ReadField>
+      )}
+      {status.key === "ready" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-700">
+          {external ? "Waiting for reporter." : "Waiting for QA retest."}
+          {external && isAdminRole(user?.role) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={closeForReporter}
+              disabled={busy}
+            >
+              Close (reporter not responding)
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
       <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
         <SheetDescription className="text-xs text-slate-500">
-          Finding #{no} · {envLabel(finding.environment)} · created{" "}
+          #{no}
+          {finding.bug_ref ? ` · ${finding.bug_ref}` : ""} ·{" "}
+          {envLabel(finding.environment)} · created{" "}
           {fmt(finding.created_at || finding.found_at)} by{" "}
           {finding.reported_by_name || "—"}
           {finding.reported_by_role && ` (${finding.reported_by_role})`}
@@ -191,125 +255,109 @@ function ViewBody({
         </div>
       </SheetHeader>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <section>
-          <SectionTitle locked={!canEditTest}>Testing · Tester</SectionTitle>
-          {canEditTest ? (
-            <div className="space-y-3">
-              <div>
-                <label className={labelCls}>Menu</label>
-                <Input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  data-testid={`qa-menu-${no}`}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Finding log</label>
-                <Textarea
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  data-testid={`qa-log-${no}`}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={labelCls}>Category</label>
-                  <select
-                    className={selectCls}
-                    value={kategori}
-                    onChange={(e) => setKategori(e.target.value)}
-                    data-testid={`qa-kategori-${no}`}
-                  >
-                    {QA_KATEGORI.map((item) => (
-                      <option key={item} value={item}>
-                        {QA_KATEGORI_LABEL[item] || item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>Retest status</label>
-                  <select
-                    className={selectCls}
-                    value={retestStatus}
-                    onChange={(e) => setRetestStatus(e.target.value)}
-                    data-testid={`qa-retest-${no}`}
-                    disabled={!canRetest}
-                  >
-                    {QA_RETEST_STATUSES.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className={labelCls}>Retest note</label>
-                <Textarea
-                  rows={3}
-                  value={retestNote}
-                  onChange={(e) => setRetestNote(e.target.value)}
-                  disabled={!canRetest}
-                />
-              </div>
-              <div className="text-xs text-slate-500">
-                Retested by: {finding.retest_by_name || "—"} ·{" "}
-                {fmt(finding.retest_at)}
-              </div>
-              {!canRetest && (
-                <p className="text-sm text-amber-700">
-                  Only QA can retest.
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button onClick={saveTester} disabled={!testerDirty || busy}>
-                  Save changes
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <LockedBox>
-              <ReadField label="Finding log">{finding.description}</ReadField>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs text-slate-500">Retest status</div>
-                  <Pill
-                    tone={
-                      finding.retest_status === "OK"
-                        ? "green"
-                        : finding.retest_status === "NOK"
-                          ? "red"
-                          : "gray"
-                    }
-                  >
-                    {finding.retest_status}
-                  </Pill>
-                </div>
-                <ReadField label="Retested by">
-                  {finding.retest_by_name
-                    ? `${finding.retest_by_name} · ${fmt(finding.retest_at)}`
-                    : ""}
-                </ReadField>
-              </div>
-              <ReadField label="Retest note">
-                {finding.retest_note}
-              </ReadField>
-            </LockedBox>
-          )}
-        </section>
+      <DrawerTabs tab={tab} onChange={setTab} count={log.messages.length} />
 
-        <section>
-          <SectionTitle locked={!canDev}>
-            Follow-up · Developer
-          </SectionTitle>
-          {canDev ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+      <div
+        className={`min-h-0 flex-1 p-4 ${
+          tab === "messages" ? "flex flex-col" : "overflow-y-auto"
+        }`}
+      >
+        {/* Both tabs stay mounted (just hidden) so typed text is never lost. */}
+        <div className={tab === "detail" ? "space-y-5" : "hidden"}>
+          <section>
+            <SectionTitle locked={!canEditTest}>Testing · Tester</SectionTitle>
+            {canEditTest ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-[1fr_140px] gap-3">
+                  <div>
+                    <label className={labelCls}>Menu</label>
+                    <Input
+                      className="h-10"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      data-testid={`qa-menu-${no}`}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Category</label>
+                    <select
+                      className={selectCls}
+                      value={kategori}
+                      onChange={(e) => setKategori(e.target.value)}
+                      data-testid={`qa-kategori-${no}`}
+                    >
+                      {QA_KATEGORI.map((item) => (
+                        <option key={item} value={item}>
+                          {QA_KATEGORI_LABEL[item] || item}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 <div>
-                  <label className={labelCls}>Check status</label>
+                  <label className={labelCls}>Finding log</label>
+                  <Textarea
+                    rows={4}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    data-testid={`qa-log-${no}`}
+                  />
+                </div>
+                {canRetest ? (
+                  <>
+                    <div>
+                      <label className={labelCls}>Retest status</label>
+                      <select
+                        className={selectCls}
+                        value={retestStatus}
+                        onChange={(e) => setRetestStatus(e.target.value)}
+                        data-testid={`qa-retest-${no}`}
+                      >
+                        {QA_RETEST_STATUSES.map((item) => (
+                          <option key={item} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Retest note</label>
+                      <Textarea
+                        rows={3}
+                        value={retestNote}
+                        onChange={(e) => setRetestNote(e.target.value)}
+                      />
+                    </div>
+                    {finding.retest_at && (
+                      <div className="text-xs text-slate-500">
+                        Retested by: {finding.retest_by_name || "—"} ·{" "}
+                        {fmt(finding.retest_at)}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  retestInfo
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button onClick={saveTester} disabled={!testerDirty || busy}>
+                    Save changes
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <LockedBox>
+                <ReadField label="Finding log">{log.original}</ReadField>
+                {retestInfo}
+              </LockedBox>
+            )}
+          </section>
+
+          <section>
+            <SectionTitle locked={!canDev}>Follow-up · Developer</SectionTitle>
+            {canDev ? (
+              <div>
+                <label className={labelCls}>Check status</label>
+                <div className="flex gap-2">
                   <select
                     className={selectCls}
                     value={checkStatus}
@@ -322,103 +370,107 @@ function ViewBody({
                       </option>
                     ))}
                   </select>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    Pick Done when the fix is ready for QA retest.
+                  <Button
+                    className="h-10 shrink-0"
+                    onClick={saveDev}
+                    disabled={busy}
+                  >
+                    {checkStatus === "Done" ? "Send to retest →" : "Save"}
+                  </Button>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500">
+                  Pick Done when the fix is ready for{" "}
+                  {external ? "the reporter to check" : "QA retest"}. Saved as{" "}
+                  {userName || "—"}.
+                </div>
+                {finding.check_at && (
+                  <div className="mt-2 text-xs text-slate-500">
+                    Last update: {finding.check_by_name || "—"} ·{" "}
+                    {fmt(finding.check_at)}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <LockedBox>
+                <div className="grid grid-cols-2 gap-3">
+                  <ReadField label="Developer">
+                    {finding.check_by_name}
+                  </ReadField>
+                  <div>
+                    <div className="text-xs text-slate-500">Check status</div>
+                    {finding.check_status ? (
+                      <Pill
+                        tone={
+                          finding.check_status === "Done" ? "green" : "orange"
+                        }
+                      >
+                        ● {finding.check_status}
+                      </Pill>
+                    ) : (
+                      <span className="text-sm text-slate-500">
+                        Waiting for developer
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div>
-                  <label className={labelCls}>Developer</label>
-                  <div className="pt-2 text-sm text-slate-800">
-                    {userName || "—"} (auto)
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label className={labelCls}>Check note</label>
-                <Textarea
-                  rows={4}
-                  value={checkNote}
-                  onChange={(e) => setCheckNote(e.target.value)}
-                  data-testid={`qa-note-${no}`}
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button onClick={saveDev} disabled={busy}>
-                  {checkStatus === "Done" ? "Send to retest →" : "Save"}
-                </Button>
-              </div>
+              </LockedBox>
+            )}
+          </section>
+
+          <section>
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Attachments
             </div>
-          ) : (
-            <LockedBox>
-              <div className="grid grid-cols-2 gap-3">
-                <ReadField label="Developer">{finding.check_by_name}</ReadField>
-                <div>
-                  <div className="text-xs text-slate-500">Check status</div>
-                  {finding.check_status ? (
-                    <Pill
-                      tone={
-                        finding.check_status === "Done" ? "green" : "orange"
-                      }
-                    >
-                      ● {finding.check_status}
-                    </Pill>
-                  ) : (
-                    <span className="text-sm text-slate-500">
-                      Waiting for developer
-                    </span>
-                  )}
-                </div>
-              </div>
-              <ReadField label="Check note">
-                {finding.check_note}
-              </ReadField>
-            </LockedBox>
-          )}
-        </section>
+            <AttachmentPanel
+              findingId={finding.id}
+              canEdit={canTester}
+              actorId={actorId}
+              onChanged={onAttachmentsChanged}
+            />
+          </section>
 
-        {canAskReporter(finding, user?.role) && (
-          <AskReporter finding={finding} onAsk={onAskReporter} />
-        )}
-
-        <section>
-          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Attachments
-          </div>
-          <AttachmentPanel
-            findingId={finding.id}
-            canEdit={canTester}
-            actorId={actorId}
-            onChanged={onAttachmentsChanged}
-          />
-        </section>
-
-        <section>
-          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            History
-          </div>
-          <ol className="space-y-3">
-            {timeline.map((event) => (
-              <li key={event.key} className="flex gap-3">
-                <span
-                  className={`mt-1 h-3 w-3 flex-none rounded-full border-2 bg-white ${DOT[event.tone] || DOT.blue}`}
-                />
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900">
-                    {event.label}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {event.by || "—"} · {fmtDate(event.at)}
-                  </div>
-                  {event.note && (
-                    <div className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">
-                      “{event.note}”
+          <section>
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              History
+            </div>
+            <ol className="space-y-3">
+              {timeline.map((event) => (
+                <li key={event.key} className="flex gap-3">
+                  <span
+                    className={`mt-1 h-3 w-3 flex-none rounded-full border-2 bg-white ${DOT[event.tone] || DOT.blue}`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">
+                      {event.label}
                     </div>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+                    <div className="text-xs text-slate-500">
+                      {event.by || "—"} · {fmtDate(event.at)}
+                    </div>
+                    {event.note && (
+                      <div className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">
+                        “{event.note}”
+                      </div>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        <div
+          className={
+            tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+          }
+        >
+          <ChatThread
+            messages={log.messages}
+            finding={finding}
+            onAsk={
+              canAskReporter(finding, user?.role) ? onAskReporter : undefined
+            }
+          />
+        </div>
       </div>
 
       <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 sm:justify-between">
@@ -547,6 +599,10 @@ function NewBody({
 
 export default function FindingDrawer(props) {
   const { mode, open, onClose, finding } = props;
+  // Kept here (not in ViewBody) so a save, which remounts the body, keeps the tab.
+  const [tabState, setTabState] = useState({ id: null, tab: "detail" });
+  const tab = tabState.id === finding?.id ? tabState.tab : "detail";
+  const setTab = (next) => setTabState({ id: finding?.id ?? null, tab: next });
   // Remount the form whenever the saved values change, so Undo refreshes it.
   const formKey = finding
     ? [
@@ -583,6 +639,8 @@ export default function FindingDrawer(props) {
         ) : finding ? (
           <ViewBody
             key={formKey}
+            tab={tab}
+            setTab={setTab}
             finding={finding}
             no={props.no}
             canTester={props.canTester}

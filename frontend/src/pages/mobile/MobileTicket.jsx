@@ -19,6 +19,7 @@ import { markSeen } from "@/components/mobile/ticketSeen";
 import RetestActions from "@/components/mobile/RetestActions";
 import AttachmentPanel from "@/components/AttachmentPanel";
 import AskReporter, { canAskReporter } from "@/components/AskReporter";
+import LogMessages, { splitLog } from "@/components/LogMessages";
 
 const STEPS = ["Reported", "In fix", "Ready to retest", "Closed"];
 const STEP_INDEX = { open: 0, reopened: 0, infix: 1, ready: 2, closed: 4 };
@@ -158,6 +159,19 @@ export default function MobileTicket() {
               {f.project_code || f.project_name} · {envLabel(f.environment)}
             </span>
           </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+            <span>
+              Reporter:{" "}
+              <span className="font-semibold text-slate-900">
+                {f.reported_by_name || "—"}
+              </span>
+            </span>
+            {f.reported_by_role === "Eksternal" && (
+              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                External
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex items-start rounded-xl border border-slate-200 bg-white px-3 py-4">
@@ -217,11 +231,14 @@ export default function MobileTicket() {
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Finding log
           </div>
-          <p className="mt-1 whitespace-pre-line text-sm text-slate-800">
-            {f.description}
+          <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-800">
+            {splitLog(f.description).original}
           </p>
+          <div className="mt-2">
+            <LogMessages messages={splitLog(f.description).messages} />
+          </div>
           <p className="mt-1 text-xs text-slate-500">
-            {f.reported_by_name || "—"} · {fmt(f.created_at || f.found_at)}
+            {fmt(f.created_at || f.found_at)}
             {f.attachment_count > 0
               ? ` · ${f.attachment_count} attachment${f.attachment_count > 1 ? "s" : ""}`
               : ""}
@@ -261,7 +278,7 @@ export default function MobileTicket() {
                 </span>
               </div>
               <p className="mt-2 whitespace-pre-line text-sm text-slate-800">
-                {f.check_note || `Status: ${f.check_status}`}
+                {`Status: ${f.check_status}`}
               </p>
             </>
           ) : (
@@ -272,7 +289,12 @@ export default function MobileTicket() {
         </div>
       </div>
 
-      {status.key === "ready" && canRetest && (
+      {status.key === "ready" && f.reported_by_role === "Eksternal" && (
+        <p className="border-t border-slate-200 bg-white p-4 text-center text-sm text-slate-500">
+          Waiting for reporter.
+        </p>
+      )}
+      {status.key === "ready" && canRetest && f.reported_by_role !== "Eksternal" && (
         <div className="sticky bottom-0 max-h-[70dvh] overflow-y-auto border-t border-slate-200 bg-white p-4">
           <RetestActions key={f.id} busy={busy} onRetest={retest} />
         </div>

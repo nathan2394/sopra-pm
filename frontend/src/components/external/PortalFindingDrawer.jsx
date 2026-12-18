@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, FileText, UploadSimple } from "@phosphor-icons/react";
+import { Check, Paperclip } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Sheet,
@@ -11,7 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { filesFromPaste } from "@/components/AttachmentPanel";
+import { fileSize, filesFromPaste } from "@/components/AttachmentPanel";
 import StatusBadge, {
   formatDate,
   KategoriText,
@@ -21,13 +22,18 @@ import {
   MAX_FILES,
   uploadFiles,
 } from "@/components/external/uploadFiles";
-import { envLabel } from "@/lib/constants";
+import { envLabel, QA_KATEGORI_LABEL } from "@/lib/constants";
 import {
   addExternalNote,
   fetchExternalAttachments,
   fetchExternalAttachmentUrl,
   fetchExternalFinding,
+  retestExternalFinding,
+  updateExternalFinding,
 } from "@/lib/externalApi";
+import { splitLog } from "@/components/LogMessages";
+import ChatThread from "@/components/ChatThread";
+import DrawerTabs from "@/components/DrawerTabs";
 
 const SECTIONS = [
   ["description", "Description"],
@@ -39,7 +45,14 @@ const SECTIONS = [
 const STEPS = ["Reported", "In fix", "Ready to retest", "Closed"];
 
 // summary: baris dari daftar, ditampilkan sambil menunggu detail dari API.
-export default function PortalFindingDrawer({ findingId, summary, onClose }) {
+export default function PortalFindingDrawer({
+  findingId,
+  summary,
+  projects,
+  onSaved,
+  onClose,
+}) {
+  const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);
   const finding = detail || summary;
   const [files, setFiles] = useState([]);
@@ -49,9 +62,8 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
   const [reload, setReload] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [viewing, setViewing] = useState(null);
-  const inputRef = useRef(null);
-  const [note, setNote] = useState("");
-  const [sending, setSending] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [tab, setTab] = useState("detail");
   // Laporan yang sudah ditutup tidak bisa ditambah teks maupun file.
   const closed = finding?.status === "Closed";
 
@@ -122,21 +134,18 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
     failed.forEach((f) => toast.error(f.name, { description: f.message }));
   };
 
-  const sendNote = async (e) => {
-    e.preventDefault();
-    if (!note.trim() || sending) return;
-    setSending(true);
+  // The chat box sends the reporter's Additional info. True once saved, so the box clears.
+  const sendNote = async (_finding, text) => {
     try {
-      setDetail(await addExternalNote(findingId, note.trim()));
-      setNote("");
+      setDetail(await addExternalNote(findingId, text));
       toast.success("Information added");
+      return true;
     } catch (err) {
       const message = err?.response?.data?.detail;
       toast.error(
         typeof message === "string" ? message : "Could not send. Try again.",
       );
-    } finally {
-      setSending(false);
+      return false;
     }
   };
 
@@ -146,9 +155,6 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
     e.preventDefault();
     addFiles(pasted);
   };
-
-  const images = files.filter((a) => a.content_type?.startsWith("image/"));
-  const documents = files.filter((a) => !a.content_type?.startsWith("image/"));
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -172,8 +178,20 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
         {!finding && !error && (
           <div className="p-4 text-sm text-slate-400">Loading…</div>
         )}
+        {finding && detail && (
+          <DrawerTabs
+            tab={tab}
+            onChange={setTab}
+            count={splitLog(detail.description).messages.length}
+          />
+        )}
         {finding && (
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-sm">
+          <div
+            className={`min-h-0 flex-1 p-4 text-sm ${
+              tab === "messages" ? "flex flex-col" : "overflow-y-auto"
+            }`}
+          >
+          <div className={tab === "detail" ? "space-y-5" : "hidden"}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
               <StatusBadge status={finding.status} />
               <span>{envLabel(finding.environment)}</span>
@@ -185,6 +203,16 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
 
             <Progress status={finding.status} />
 
+            {detail?.status === "Ready to retest" && !editing && (
+              <RetestBox
+                findingId={findingId}
+                onDone={(updated) => {
+                  setDetail(updated);
+                  onSaved();
+                }}
+              />
+            )}
+
             {!detail && !error && (
               <div className="animate-pulse space-y-2" aria-label="Loading">
                 <div className="h-3 w-20 rounded bg-slate-200" />
@@ -192,143 +220,133 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
               </div>
             )}
 
-            {SECTIONS.map(
-              ([key, label]) =>
-                finding[key] && (
-                  <div key={key}>
-                    <div className="text-xs font-medium text-slate-500">
-                      {label}
-                    </div>
-                    <div className="mt-1 whitespace-pre-wrap break-words text-slate-800">
-                      {finding[key]}
-                    </div>
-                  </div>
-                ),
-            )}
-
-            {detail && !closed && (
-              <form onSubmit={sendNote}>
-                <label
-                  htmlFor="portal-note"
-                  className="text-xs font-medium text-slate-500"
-                >
-                  Additional info
-                </label>
-                <Textarea
-                  id="portal-note"
-                  rows={3}
-                  maxLength={1000}
-                  className="mt-1"
-                  placeholder="Add details that help us understand the problem"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <div className="mt-2 flex justify-end">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={!note.trim() || sending}
-                  >
-                    {sending ? "Sending…" : "Send"}
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {filesReady && (
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-medium text-slate-500">
-                    Attachments ({files.length}/{MAX_FILES})
-                  </div>
-                  {!closed && files.length < MAX_FILES && (
+            {editing ? (
+              <EditReport
+                detail={detail}
+                uatActive={
+                  projects.find((p) => p.id === detail.project_id)?.uat_active
+                }
+                onCancel={() => setEditing(false)}
+                onSaved={(updated) => {
+                  setDetail(updated);
+                  setEditing(false);
+                  onSaved();
+                }}
+              />
+            ) : (
+              <>
+                {detail?.status === "Open" && (
+                  <div className="flex justify-end">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={!canAdd}
-                      onClick={() => inputRef.current?.click()}
-                      data-testid="portal-add-files"
+                      onClick={() => setEditing(true)}
                     >
-                      <UploadSimple size={16} className="mr-1.5" />
-                      {uploading ? "Uploading…" : "Add files"}
+                      Edit report
                     </Button>
-                  )}
-                  <input
-                    ref={inputRef}
-                    type="file"
-                    multiple
-                    accept={ACCEPT}
-                    className="hidden"
-                    aria-label="Add files"
-                    onChange={(e) => {
-                      const picked = Array.from(e.target.files || []);
-                      e.target.value = "";
-                      addFiles(picked);
-                    }}
-                  />
+                  </div>
+                )}
+                {SECTIONS.map(
+                  ([key, label]) =>
+                    finding[key] && (
+                      <div key={key}>
+                        <div className="text-xs font-medium text-slate-500">
+                          {label}
+                        </div>
+                        {key === "description" ? (
+                          <LogText text={finding[key]} />
+                        ) : (
+                          <div className="mt-1 whitespace-pre-wrap break-words text-slate-800">
+                            {finding[key]}
+                          </div>
+                        )}
+                      </div>
+                    ),
+                )}
+              </>
+            )}
+
+            {filesReady && (
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-slate-500">
+                  Attachments ({files.length}/{MAX_FILES})
                 </div>
                 {files.length === 0 && !filesError && (
-                  <div className="mt-1 text-xs text-slate-500">
-                    {closed
-                      ? "No attachments."
-                      : "No attachments yet. You can also paste a screenshot here."}
+                  <div className="text-xs text-slate-500">
+                    No attachments yet.
                   </div>
                 )}
                 {filesError && (
-                  <div className="mt-1 text-xs text-red-600">
+                  <div className="text-xs text-red-600">
                     Could not load the attachments.
                   </div>
                 )}
-                {images.length > 0 && (
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {images.map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        disabled={!a.url}
-                        onClick={() => setViewing(a)}
-                        title={a.name}
-                        className="block overflow-hidden rounded-lg border border-slate-200 enabled:cursor-zoom-in enabled:hover:border-blue-400"
-                      >
-                        {a.url ? (
-                          <img
-                            src={a.url}
-                            alt={a.name}
-                            className="aspect-[4/3] w-full object-cover"
-                          />
-                        ) : (
-                          <span
-                            className={`flex aspect-[4/3] w-full items-center justify-center bg-slate-200 px-2 text-center text-xs text-slate-600 ${
-                              a.failed ? "" : "animate-pulse"
-                            }`}
-                          >
-                            {a.failed && "Could not load"}
-                          </span>
-                        )}
-                      </button>
+                {files.length > 0 && (
+                  <ul className="space-y-2">
+                    {files.map((a) => (
+                      <li key={a.id}>
+                        <AttachmentRow file={a} onView={setViewing} />
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
-                {documents.map((a) => (
-                  <a
-                    key={a.id}
-                    href={a.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-700 hover:border-blue-400"
+                {!closed && files.length < MAX_FILES && (
+                  <label
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragging(false);
+                      addFiles(Array.from(e.dataTransfer.files));
+                    }}
+                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed p-3 text-[13px] focus-within:ring-2 focus-within:ring-blue-500 ${
+                      dragging
+                        ? "border-blue-400 bg-blue-50 text-blue-700"
+                        : "border-slate-300 text-slate-500 hover:border-blue-300 hover:text-blue-700"
+                    }`}
+                    data-testid="portal-add-files"
                   >
-                    <FileText size={18} className="shrink-0 text-slate-400" />
-                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    {!a.url && (
-                      <span className="shrink-0 text-xs text-slate-500">
-                        {a.failed ? "Could not load" : "Loading…"}
-                      </span>
-                    )}
-                  </a>
-                ))}
+                    <Paperclip size={18} className="shrink-0" />
+                    {uploading
+                      ? "Uploading…"
+                      : "Click, drag, or paste (Ctrl+V) a screenshot — PNG, JPEG, GIF, WEBP, PDF, max 10 MB"}
+                    <input
+                      type="file"
+                      multiple
+                      accept={ACCEPT}
+                      disabled={!canAdd}
+                      className="sr-only"
+                      aria-label="Add files"
+                      onChange={(e) => {
+                        const picked = Array.from(e.target.files || []);
+                        e.target.value = "";
+                        addFiles(picked);
+                      }}
+                    />
+                  </label>
+                )}
               </div>
             )}
+          </div>
+
+          <div
+            className={
+              tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+            }
+          >
+            <ChatThread
+              viewer="reporter"
+              messages={detail ? splitLog(detail.description).messages : []}
+              finding={detail}
+              onAsk={detail && !closed && !editing ? sendNote : undefined}
+              placeholder="Add details or answer the team… (Enter to send, Shift+Enter for a new line)"
+              ariaLabel="Additional info"
+            />
+          </div>
           </div>
         )}
 
@@ -354,6 +372,63 @@ export default function PortalFindingDrawer({ findingId, summary, onClose }) {
         </Dialog>
       </SheetContent>
     </Sheet>
+  );
+}
+
+// Gambar dibuka di popup, PDF di tab baru.
+function AttachmentRow({ file, onView }) {
+  const isImage = file.content_type?.startsWith("image/");
+  const cls =
+    "flex w-full items-center gap-3 rounded-lg border border-slate-200 p-2 text-left";
+  const content = (
+    <>
+      {isImage && file.url ? (
+        <img
+          src={file.url}
+          alt={file.name}
+          className="h-12 w-12 shrink-0 rounded object-cover"
+        />
+      ) : (
+        <span
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded bg-slate-100 text-slate-400 ${
+            file.url || file.failed ? "" : "animate-pulse"
+          }`}
+        >
+          <Paperclip size={18} />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm text-slate-800">
+          {file.name}
+        </span>
+        <span
+          className={`text-xs ${file.failed ? "text-red-600" : "text-slate-500"}`}
+        >
+          {file.failed ? "Could not load" : fileSize(file.size)}
+        </span>
+      </span>
+    </>
+  );
+  if (!isImage && file.url)
+    return (
+      <a
+        href={file.url}
+        target="_blank"
+        rel="noreferrer"
+        className={`${cls} hover:border-blue-400`}
+      >
+        {content}
+      </a>
+    );
+  return (
+    <button
+      type="button"
+      disabled={!file.url}
+      onClick={() => onView(file)}
+      className={`${cls} enabled:cursor-zoom-in enabled:hover:border-blue-400`}
+    >
+      {content}
+    </button>
   );
 }
 
@@ -408,5 +483,213 @@ function Progress({ status }) {
         );
       })}
     </ol>
+  );
+}
+
+// Tulisan asli tampil biasa; pesan sesudahnya jadi daftar ringkas.
+function LogText({ text }) {
+  const { original } = splitLog(text);
+  return (
+    <div className="mt-1 space-y-2">
+      {original && (
+        <div className="whitespace-pre-wrap break-words text-slate-800">
+          {original}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Pelapor menentukan sendiri apakah perbaikannya sudah benar.
+function RetestBox({ findingId, onDone }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const send = async (result) => {
+    setSending(true);
+    try {
+      const updated = await retestExternalFinding(findingId, {
+        result,
+        note: reason.trim() || undefined,
+      });
+      toast.success(
+        result === "accept" ? "Report closed" : "Sent back to the team",
+      );
+      onDone(updated);
+    } catch (err) {
+      const message = err?.response?.data?.detail;
+      toast.error(
+        typeof message === "string" ? message : "Could not send. Try again.",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div
+      className="rounded-lg border border-blue-200 bg-blue-50 p-3"
+      data-testid="portal-retest"
+    >
+      <div className="font-semibold text-slate-900">Please check the fix</div>
+      {rejecting ? (
+        <>
+          <Textarea
+            className="mt-2 bg-white"
+            rows={3}
+            maxLength={1000}
+            placeholder="What is still wrong?"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sending}
+              onClick={() => setRejecting(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={sending || !reason.trim()}
+              onClick={() => send("reject")}
+            >
+              Send rejection
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="mt-2 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={sending}
+            onClick={() => setRejecting(true)}
+          >
+            Reject
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={sending}
+            onClick={() => send("accept")}
+          >
+            Accept
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const selectCls =
+  "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800";
+
+function EditReport({ detail, uatActive, onCancel, onSaved }) {
+  const [form, setForm] = useState({
+    title: detail.title,
+    description: splitLog(detail.description).original,
+    kategori: detail.kategori || "Minor",
+    environment: detail.environment,
+  });
+  const [saving, setSaving] = useState(false);
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.description.trim()) {
+      toast.error("Menu and Finding log are required.");
+      return;
+    }
+    setSaving(true);
+    try {
+      // Category hanya dikirim kalau diganti, supaya pilihan tim tidak tertimpa.
+      const { kategori, ...rest } = form;
+      const updated = await updateExternalFinding(detail.id, {
+        ...rest,
+        ...(kategori !== (detail.kategori || "Minor") && { kategori }),
+      });
+      toast.success("Report updated");
+      onSaved(updated);
+    } catch (err) {
+      const message = err?.response?.data?.detail;
+      toast.error(
+        typeof message === "string" ? message : "Could not save. Try again.",
+      );
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-3" data-testid="portal-edit-report">
+      <label className="block text-xs font-medium text-slate-500">
+        Menu
+        <Input
+          className="mt-1 text-slate-800"
+          maxLength={240}
+          value={form.title}
+          onChange={set("title")}
+        />
+      </label>
+      <label className="block text-xs font-medium text-slate-500">
+        Finding log
+        <Textarea
+          className="mt-1 text-slate-800"
+          rows={6}
+          maxLength={4000}
+          value={form.description}
+          onChange={set("description")}
+        />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs font-medium text-slate-500">
+          Category
+          <select
+            className={selectCls}
+            value={form.kategori}
+            onChange={set("kategori")}
+          >
+            {["Fatal", "Mayor", "Minor"].map((c) => (
+              <option key={c} value={c}>
+                {QA_KATEGORI_LABEL[c]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-slate-500">
+          Environment
+          <select
+            className={selectCls}
+            value={form.environment}
+            onChange={set("environment")}
+          >
+            <option value="Production">Production</option>
+            {(uatActive || detail.environment === "Testing") && (
+              <option value="Testing">UAT</option>
+            )}
+          </select>
+        </label>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={saving}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={saving}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </div>
+    </form>
   );
 }

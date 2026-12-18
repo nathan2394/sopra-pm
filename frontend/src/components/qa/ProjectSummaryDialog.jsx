@@ -35,8 +35,8 @@ const KATEGORI_COLOR = {
 };
 const TURNS = [
   ["dev", "Waiting for Dev"],
-  ["dev-working", "Dev in Progress"],
-  ["retest", "Waiting for QA Retest"],
+  ["dev-working", "Dev in progress"],
+  ["retest", "Waiting for QA retest"],
   ["reopened", "Reopened"],
 ];
 const TONE_DOT = {

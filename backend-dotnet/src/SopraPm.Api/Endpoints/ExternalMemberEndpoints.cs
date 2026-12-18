@@ -46,6 +46,14 @@ public static class ExternalMemberEndpoints
         public List<int> ExternalUserIds { get; set; } = new();
     }
 
+    // Semua field opsional: hanya yang dikirim yang diubah.
+    public sealed class ExternalUserUpdate
+    {
+        public string? Name { get; set; }
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+    }
+
     public static RouteGroupBuilder MapExternalMemberEndpoints(this RouteGroupBuilder api)
     {
         api.MapGet("/external-users", async (HttpContext http, Db db) =>
@@ -84,6 +92,81 @@ public static class ExternalMemberEndpoints
                 user.ProjectIds = byUser[user.Id].ToList();
 
             return users;
+        });
+
+        // Ubah nama, email, atau reset password. TelegramId tidak disentuh.
+        api.MapPatch("/external-users/{userId:int}", async (
+            int userId, ExternalUserUpdate data, HttpContext http, Db db) =>
+        {
+            await ProjectAccess.RequireProjectManagerAsync(db, http.CurrentUser());
+            await ExternalSchema.RequireAsync(db);
+
+            var sets = new List<string>();
+            var values = new List<object?>();
+            if (data.Name is not null)
+            {
+                sets.Add($"Name=@p{values.Count}");
+                values.Add(ExternalAuthEndpoints.ValidName(data.Name));
+            }
+            if (data.Email is not null)
+            {
+                sets.Add($"Email=@p{values.Count}");
+                values.Add(ExternalAuthEndpoints.ValidEmail(data.Email));
+            }
+            if (!string.IsNullOrEmpty(data.Password))
+            {
+                ExternalAuthEndpoints.CheckPassword(data.Password);
+                sets.Add($"PasswordHash=@p{values.Count}");
+                values.Add(AuthService.HashPassword(data.Password));
+            }
+            if (sets.Count == 0) throw ApiException.BadRequest("Tidak ada yang diubah.");
+
+            values.Add(userId);
+            int affected;
+            try
+            {
+                affected = await db.ExecuteAsync(
+                    $"UPDATE dbo.ExternalUsers SET {string.Join(", ", sets)} WHERE Id=@p{values.Count - 1}",
+                    SqlParams.Positional(values.ToArray()));
+            }
+            // 2601 dan 2627: melanggar unik, di sini hanya mungkin dari Email.
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                throw new ApiException(409, "Email sudah terdaftar.");
+            }
+            if (affected == 0) throw ApiException.NotFound("External user not found");
+
+            return await db.FetchOneAsync<ExternalMember>(
+                "SELECT Id, Name, Email FROM dbo.ExternalUsers WHERE Id=@p0",
+                SqlParams.Positional(userId));
+        });
+
+        // Hanya akun tanpa laporan; laporan lama tidak boleh kehilangan pelapornya.
+        api.MapDelete("/external-users/{userId:int}", async (
+            int userId, HttpContext http, Db db) =>
+        {
+            await ProjectAccess.RequireProjectManagerAsync(db, http.CurrentUser());
+            await ExternalSchema.RequireAsync(db);
+
+            var affected = await db.ExecuteAsync(
+                """
+                DELETE FROM dbo.ExternalUsers
+                 WHERE Id=@p0
+                   AND NOT EXISTS (SELECT 1 FROM dbo.QaFindings
+                                    WHERE ReportedByExternalId=@p0)
+                """,
+                SqlParams.Positional(userId));
+            if (affected == 0)
+            {
+                var reports = await db.FetchOneAsync<int>(
+                    "SELECT COUNT(*) FROM dbo.QaFindings WHERE ReportedByExternalId=@p0",
+                    SqlParams.Positional(userId));
+                if (reports > 0)
+                    throw ApiException.BadRequest(
+                        $"Akun ini sudah punya {reports} laporan, jadi tidak bisa dihapus.");
+                throw ApiException.NotFound("External user not found");
+            }
+            return Results.Ok(new { ok = true });
         });
 
         api.MapGet("/projects/{projectId:int}/external-members", async (

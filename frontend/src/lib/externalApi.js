@@ -43,6 +43,12 @@ export const fetchExternalFinding = (id) =>
 export const createExternalFinding = (data) =>
   client.post("/qa-findings", data).then((r) => r.data);
 
+export const updateExternalFinding = (id, data) =>
+  client.patch(`/qa-findings/${id}`, data).then((r) => r.data);
+
+export const retestExternalFinding = (id, data) =>
+  client.post(`/qa-findings/${id}/retest`, data).then((r) => r.data);
+
 export const addExternalNote = (findingId, text) =>
   client.post(`/qa-findings/${findingId}/notes`, { text }).then((r) => r.data);
 

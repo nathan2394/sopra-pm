@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
@@ -32,6 +33,30 @@ public static class BotEndpoints
         public string Status { get; init; } = "";
         public string? AccessToken { get; init; }
         public string? Name { get; init; }
+    }
+
+    public sealed class BotIdeaSummaryPost
+    {
+        public int? SummaryId { get; set; }
+        public string? Period { get; set; }
+        public string? Status { get; set; }              // done atau failed
+        public string? Summary { get; set; }
+        public string? ImpactHighlight { get; set; }
+        public List<IdeaEndpoints.IdeaThemeInput>? Themes { get; set; }
+        public string? RenderedText { get; set; }
+        public string? Error { get; set; }
+    }
+
+    public sealed class BotIdeaDto
+    {
+        public int Id { get; init; }
+        public int ProjectId { get; init; }
+        public string ProjectName { get; init; } = "";
+        public string Idea { get; init; } = "";
+        public int ImpactRating { get; init; }
+        public string Period { get; init; } = "";
+        public DateTime CreatedAt { get; init; }
+        public int ReporterId { get; init; }
     }
 
     // Di luar filter token: bot memakai kunci rahasia, bukan login.
@@ -97,6 +122,133 @@ public static class BotEndpoints
             await db.ExecuteAsync(
                 "UPDATE dbo.ExternalUsers SET TelegramId=NULL WHERE TelegramId=@p0",
                 SqlParams.Positional(data.TelegramId.Value));
+            return Results.Ok(new { ok = true });
+        });
+
+        // Untuk tim AI: semua usulan satu bulan. Hanya ID pelapor, tanpa nama dan email.
+        app.MapGet("/api/bot/ideas", async (
+            string? period, int? project_id, HttpContext http, Db db, IConfiguration cfg) =>
+        {
+            RequireBotKey(http, cfg);
+            await ExternalQaEndpoints.RequireIdeaSchemaAsync(db);
+
+            if (string.IsNullOrWhiteSpace(period))
+                throw ApiException.BadRequest("period wajib diisi (YYYY-MM).");
+            ExternalQaEndpoints.RequirePeriod(period);
+
+            var values = new List<object?> { period };
+            var where = "i.Period=@p0";
+            if (project_id.HasValue)
+            {
+                where += " AND i.ProjectId=@p1";
+                values.Add(project_id.Value);
+            }
+            return await db.FetchAllAsync<BotIdeaDto>(
+                $"""
+                SELECT i.Id, i.ProjectId, p.Name AS ProjectName, i.IdeaText AS Idea,
+                       CAST(i.ImpactRating AS INT) AS ImpactRating, i.Period, i.CreatedAt,
+                       i.ExternalUserId AS ReporterId
+                  FROM dbo.IdeaSubmissions i
+                  JOIN dbo.Projects p ON p.Id = i.ProjectId
+                 WHERE {where}
+                 ORDER BY p.Name, i.CreatedAt, i.Id
+                """,
+                SqlParams.Positional(values));
+        });
+
+        // Hasil rangkuman dari tim AI. Mengirim ulang dengan summary_id yang sama menimpa hasil lama.
+        app.MapPost("/api/bot/idea-summaries", async (
+            BotIdeaSummaryPost data, HttpContext http, Db db, IConfiguration cfg) =>
+        {
+            RequireBotKey(http, cfg);
+            await ExternalQaEndpoints.RequireIdeaSchemaAsync(db);
+            await IdeaEndpoints.RequireSummarySchemaAsync(db);
+
+            if (data.SummaryId is null or <= 0)
+                throw ApiException.BadRequest("summary_id wajib diisi.");
+            if (string.IsNullOrWhiteSpace(data.Period))
+                throw ApiException.BadRequest("period wajib diisi (YYYY-MM).");
+            ExternalQaEndpoints.RequirePeriod(data.Period);
+
+            var storedPeriod = await db.FetchOneAsync<string>(
+                "SELECT Period FROM dbo.IdeaSummaries WHERE Id = @p0",
+                SqlParams.Positional(data.SummaryId.Value))
+                ?? throw ApiException.NotFound("Summary not found");
+            if (storedPeriod != data.Period)
+                throw ApiException.BadRequest("period tidak cocok dengan permintaan.");
+
+            var status = (data.Status ?? "").Trim().ToLowerInvariant();
+            if (status == "failed")
+            {
+                await db.ExecuteAsync(
+                    "UPDATE dbo.IdeaSummaries SET Status = 'Failed', CompletedAt = SYSUTCDATETIME() WHERE Id = @p0",
+                    SqlParams.Positional(data.SummaryId.Value));
+                return Results.Ok(new { ok = true });
+            }
+            if (status != "done")
+                throw ApiException.BadRequest("status harus done atau failed.");
+
+            var summary = (data.Summary ?? "").Trim();
+            if (summary.Length == 0) throw ApiException.BadRequest("summary wajib diisi.");
+            if (summary.Length > 8000) throw ApiException.BadRequest("summary maksimal 8000 karakter.");
+            var highlight = (data.ImpactHighlight ?? "").Trim();
+            if (highlight.Length > 4000)
+                throw ApiException.BadRequest("impact_highlight maksimal 4000 karakter.");
+            var rendered = (data.RenderedText ?? "").Trim();
+            if (rendered.Length > 20000)
+                throw ApiException.BadRequest("rendered_text maksimal 20000 karakter.");
+
+            var themes = data.Themes ?? throw ApiException.BadRequest("themes wajib diisi.");
+            var seen = new HashSet<int>();
+            var clean = new List<IdeaEndpoints.IdeaThemeInput>();
+            foreach (var t in themes)
+            {
+                var name = (t.Name ?? "").Trim();
+                if (name.Length == 0 || name.Length > 200)
+                    throw ApiException.BadRequest("Nama tema wajib diisi, maksimal 200 karakter.");
+                var description = (t.Description ?? "").Trim();
+                if (description.Length > 1000)
+                    throw ApiException.BadRequest("Deskripsi tema maksimal 1000 karakter.");
+                if (t.IdeaIds is null || t.IdeaIds.Count == 0)
+                    throw ApiException.BadRequest($"Tema \"{name}\" harus punya idea_ids.");
+                foreach (var id in t.IdeaIds)
+                    if (!seen.Add(id))
+                        throw ApiException.BadRequest(
+                            $"Satu ide hanya boleh masuk satu tema (id {id}).");
+                clean.Add(new IdeaEndpoints.IdeaThemeInput
+                {
+                    Name = name,
+                    Description = description.Length == 0 ? null : description,
+                    IdeaIds = t.IdeaIds,
+                });
+            }
+
+            if (seen.Count > 0)
+            {
+                var valid = await db.FetchAllAsync<int>(
+                    $"SELECT Id FROM dbo.IdeaSubmissions WHERE Period = @p0 AND {ProjectAccess.InClause("Id", seen.ToList())}",
+                    SqlParams.Positional(data.Period));
+                var missing = seen.Except(valid).ToList();
+                if (missing.Count > 0)
+                    throw ApiException.BadRequest(
+                        $"idea_ids bukan milik bulan {data.Period}: {string.Join(", ", missing)}.");
+            }
+
+            await db.ExecuteAsync(
+                """
+                UPDATE dbo.IdeaSummaries
+                   SET Status = 'Done', CompletedAt = SYSUTCDATETIME(),
+                       Summary = @p1, ImpactHighlight = @p2, ThemesJson = @p3, RenderedText = @p4,
+                       IdeaCountAtGeneration =
+                           (SELECT COUNT(*) FROM dbo.IdeaSubmissions WHERE Period = @p5)
+                 WHERE Id = @p0
+                """,
+                SqlParams.Positional(
+                    data.SummaryId.Value, summary,
+                    highlight.Length == 0 ? null : highlight,
+                    JsonSerializer.Serialize(clean),
+                    rendered.Length == 0 ? null : rendered,
+                    data.Period));
             return Results.Ok(new { ok = true });
         });
     }

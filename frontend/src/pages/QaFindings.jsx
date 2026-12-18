@@ -99,6 +99,7 @@ import {
   Trash,
   X,
 } from "@phosphor-icons/react";
+import { splitLog } from "@/components/LogMessages";
 
 /** Sentinels: a Radix Select item cannot carry an empty value. */
 const ALL = "all";
@@ -888,7 +889,7 @@ export default function QaFindings() {
             hint={`${listCards.openTesting} UAT ·${listCards.openProd} Production`}
           />
           <KpiCell
-            label="Ready to Retest"
+            label="Ready to retest"
             className="pl-0 lg:pl-5"
             icon={<ClockCountdown size={16} />}
             iconClass="bg-blue-50 text-blue-600"
@@ -1437,8 +1438,8 @@ export default function QaFindings() {
                     <Th className="text-left">Category</Th>
                     <Th className="text-center">OK</Th>
                     <Th className="text-center">NOK</Th>
-                    <Th className="text-center">Not retested</Th>
-                    <Th className="text-center">Confirmed / Out of scope</Th>
+                    <Th className="text-center">Blm Retest</Th>
+                    <Th className="text-center">Confirm / Diluar Lingkup</Th>
                     <Th className="text-center">Total</Th>
                     <Th className="text-center">Points</Th>
                   </tr>
@@ -1571,8 +1572,8 @@ export default function QaFindings() {
                   <Th className="text-left">Category</Th>
                   <Th className="text-center">OK</Th>
                   <Th className="text-center">NOK</Th>
-                  <Th className="text-center">Not retested</Th>
-                  <Th className="text-center">Confirmed / Out of scope</Th>
+                  <Th className="text-center">Blm Retest</Th>
+                  <Th className="text-center">Confirm / Diluar Lingkup</Th>
                   <Th className="text-center">Total</Th>
                 </tr>
               </thead>
@@ -1792,7 +1793,7 @@ export default function QaFindings() {
           hint={`${kpi.reopened || 0} reopened`}
         />
         <KpiCell
-          label="Ready to Retest"
+          label="Ready to retest"
           className="pl-0 lg:pl-5"
           icon={<ClockCountdown size={16} />}
           iconClass="bg-amber-50 text-amber-600"
@@ -2025,8 +2026,13 @@ export default function QaFindings() {
                       </Td>
                       <Td>
                         <span className="line-clamp-2 whitespace-pre-line">
-                          {finding.description}
+                          {splitLog(finding.description).original}
                         </span>
+                        {splitLog(finding.description).messages.length > 0 && (
+                          <span className="text-[11px] text-slate-500">
+                            {splitLog(finding.description).messages.length} message(s)
+                          </span>
+                        )}
                       </Td>
                       <Td>
                         <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>

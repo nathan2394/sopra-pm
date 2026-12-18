@@ -19,7 +19,7 @@ const ALLOWED = [
 ];
 const MAX_BYTES = 10 * 1024 * 1024;
 
-const fileSize = (bytes) =>
+export const fileSize = (bytes) =>
   bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -48,6 +48,36 @@ function validate(files) {
   return { ok, problems };
 }
 
+/** Images zoom in a popup, a PDF opens in a new tab, anything else is inert. */
+function OpenTarget({ item, onZoom, children }) {
+  const base = "flex min-w-0 flex-1 items-center gap-3 text-left";
+  if (item.href)
+    return (
+      <a
+        href={item.href}
+        target="_blank"
+        rel="noreferrer"
+        title="Klik untuk membuka PDF"
+        data-testid="qa-attachment-open"
+        className={`${base} cursor-pointer`}
+      >
+        {children}
+      </a>
+    );
+  return (
+    <button
+      type="button"
+      disabled={!item.preview}
+      onClick={onZoom}
+      title={item.preview ? "Klik untuk memperbesar" : undefined}
+      data-testid="qa-attachment-open"
+      className={`${base} ${item.preview ? "cursor-zoom-in" : "cursor-default"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
  * Lampiran of one temuan. With a findingId it talks to the API; without one (a
  * temuan still being typed) it holds files in `pending` until the page saves.
@@ -65,6 +95,7 @@ export default function AttachmentPanel({
 }) {
   const [rows, setRows] = useState([]);
   const [previews, setPreviews] = useState({});
+  const [docs, setDocs] = useState({});
   const [loading, setLoading] = useState(Boolean(findingId));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -83,17 +114,23 @@ export default function AttachmentPanel({
         if (!live) return;
         setRows(list);
         const urls = {};
+        const pdfs = {};
         for (const row of list) {
-          if (!String(row.content_type || "").startsWith("image/")) continue;
+          const type = String(row.content_type || "");
+          const isImage = type.startsWith("image/");
+          if (!isImage && type !== "application/pdf") continue;
           try {
             const url = await fetchQaAttachmentObjectUrl(row.id);
-            urls[row.id] = url;
+            (isImage ? urls : pdfs)[row.id] = url;
             made.push(url);
           } catch {
             // A thumbnail that will not load is not worth failing the panel for.
           }
         }
-        if (live) setPreviews(urls);
+        if (live) {
+          setPreviews(urls);
+          setDocs(pdfs);
+        }
       })
       .catch((requestError) => {
         if (live)
@@ -120,6 +157,17 @@ export default function AttachmentPanel({
   useEffect(
     () => () => pendingPreviews.forEach((url) => url && URL.revokeObjectURL(url)),
     [pendingPreviews],
+  );
+  const pendingDocs = useMemo(
+    () =>
+      pending.map((file) =>
+        file.type === "application/pdf" ? URL.createObjectURL(file) : null,
+      ),
+    [pending],
+  );
+  useEffect(
+    () => () => pendingDocs.forEach((url) => url && URL.revokeObjectURL(url)),
+    [pendingDocs],
   );
 
   // Compressing takes a moment, so read the latest list afterwards, and drop the
@@ -195,6 +243,7 @@ export default function AttachmentPanel({
         name: row.name,
         size: row.size,
         preview: previews[row.id],
+        href: docs[row.id],
         remove: () => drop(row.id),
       }))
     : pending.map((file, index) => ({
@@ -202,6 +251,7 @@ export default function AttachmentPanel({
         name: file.name,
         size: file.size,
         preview: pendingPreviews[index],
+        href: pendingDocs[index],
         remove: () => onPendingChange?.(pending.filter((_, i) => i !== index)),
       }));
 
@@ -218,15 +268,9 @@ export default function AttachmentPanel({
               key={item.key}
               className="flex items-center gap-3 rounded-lg border border-slate-200 p-2"
             >
-              <button
-                type="button"
-                disabled={!item.preview}
-                onClick={() => setViewing(item)}
-                title={item.preview ? "Klik untuk memperbesar" : undefined}
-                data-testid="qa-attachment-open"
-                className={`flex min-w-0 flex-1 items-center gap-3 text-left ${
-                  item.preview ? "cursor-zoom-in" : "cursor-default"
-                }`}
+              <OpenTarget
+                item={item}
+                onZoom={() => setViewing(item)}
               >
                 {item.preview ? (
                   <img
@@ -247,7 +291,7 @@ export default function AttachmentPanel({
                     {fileSize(item.size)}
                   </span>
                 </span>
-              </button>
+              </OpenTarget>
               {canEdit && (
                 <button
                   type="button"

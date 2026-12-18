@@ -77,11 +77,62 @@ public static class ExternalQaEndpoints
         public string? Text { get; set; }
     }
 
+    public sealed class ExternalIdeaCreate
+    {
+        public int ProjectId { get; set; }
+        public string? Idea { get; set; }
+        public int? ImpactRating { get; set; }
+    }
+
+    public sealed class IdeaDto
+    {
+        public int Id { get; init; }
+        public int ProjectId { get; init; }
+        public string ProjectName { get; init; } = "";
+        public string Idea { get; init; } = "";
+        public int ImpactRating { get; init; }
+        public string Period { get; init; } = "";
+        public DateTime CreatedAt { get; init; }
+    }
+
+    public sealed class ExternalFindingUpdate
+    {
+        public string? Title { get; set; }
+        public string? Description { get; set; }
+        public string? kategori { get; set; }
+        public string? Environment { get; set; }
+    }
+
+    public sealed class ExternalRetestRequest
+    {
+        public string? Result { get; set; }
+        public string? Note { get; set; }
+    }
+
+    // Blok yang ditambahkan AppendToLogAsync; tidak boleh ikut terhapus saat diedit.
+    private static readonly string[] LogMarkers =
+        { "\n\n[Question from team - ", "\n\n[Additional info - ", "\n\n[Rejected - " };
+
+    // Posisi pesan pertama di Finding log; tulisan asli ada sebelum posisi ini.
+    internal static int LogStart(string text) => LogMarkers
+        .Select(m => text.IndexOf(m, StringComparison.Ordinal))
+        .Where(i => i >= 0)
+        .DefaultIfEmpty(text.Length)
+        .Min();
+
     private const int MaxTextLength = 4000;
     private const int MaxNoteLength = 1000;
-    private const int MaxDescriptionLength = 8000;
+    internal const int MaxDescriptionLength = 8000;
     private const int MaxAttachmentsPerFinding = 10;
     private const string VisibleEnvironments = "('Testing','Production')";
+    private const int MaxIdeaLength = 2000;
+    private const string DuplicateIdeaMessage =
+        "Kamu sudah mengirim ide untuk proyek ini bulan ini.";
+    private const string IdeaFrom =
+        "dbo.IdeaSubmissions i JOIN dbo.Projects p ON p.Id = i.ProjectId";
+    private const string IdeaColumns =
+        "i.Id, i.ProjectId, p.Name AS ProjectName, i.IdeaText AS Idea, " +
+        "CAST(i.ImpactRating AS INT) AS ImpactRating, i.Period, i.CreatedAt";
 
     // Sama dengan statusOf di frontend/src/lib/qaScore.js.
     internal const string StatusSql =
@@ -283,7 +334,106 @@ public static class ExternalQaEndpoints
             int findingId, ExternalNoteCreate data, HttpContext http, Db db) =>
         {
             await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
-            await AppendToLogAsync(db, findingId, data.Text, "Info tambahan", "Additional info");
+            await AppendToLogAsync(db, findingId, data.Text, "Info tambahan", "Additional info", "Reporter");
+            return await DetailAsync(db, findingId);
+        });
+
+        // Pelapor yang menentukan hasil perbaikan laporannya sendiri.
+        ext.MapPost("/qa-findings/{findingId:int}/retest", async (
+            int findingId, ExternalRetestRequest data, HttpContext http, Db db) =>
+        {
+            await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
+            var result = (data.Result ?? "").Trim().ToLowerInvariant();
+            if (result is not ("accept" or "reject"))
+                throw ApiException.BadRequest("result harus accept atau reject.");
+            var accept = result == "accept";
+            var note = accept ? "" : LogNote(data.Note, "Alasan", "Rejected", "Reporter");
+            var now = DateTime.UtcNow;
+
+            // Satu UPDATE bersyarat: hanya saat Ready to retest.
+            // RetestById kosong berarti yang memutuskan adalah pelapor.
+            var affected = await db.ExecuteAsync(
+                $"""
+                UPDATE f
+                   SET RetestStatus=@p1, RetestAt=@p2, RetestById=NULL,
+                       [Status]=@p3, ResolvedAt=@p4,
+                       [Description]=CASE WHEN @p5=N'' THEN f.[Description]
+                                          ELSE ISNULL(f.[Description], N'') + @p5 END
+                  FROM dbo.QaFindings f
+                 WHERE f.Id=@p0 AND ({StatusSql})='Ready to retest'
+                   AND DATALENGTH(ISNULL(f.[Description], N'')) / 2 + @p6 <= @p7
+                """,
+                SqlParams.Positional(
+                    findingId, accept ? "OK" : "NOK", now,
+                    accept ? "Resolved" : "Reopened", accept ? now : (DateTime?)null,
+                    note, note.Length, MaxDescriptionLength));
+            if (affected == 0)
+                throw ApiException.BadRequest(
+                    "Laporan ini tidak sedang menunggu retest, atau Finding log sudah penuh.");
+            return await DetailAsync(db, findingId);
+        });
+
+        // Pelapor boleh mengubah laporannya selama belum disentuh developer.
+        ext.MapPatch("/qa-findings/{findingId:int}", async (
+            int findingId, ExternalFindingUpdate data, HttpContext http, Db db) =>
+        {
+            await RequireOwnFindingAsync(db, http.CurrentExternalUser(), findingId);
+            var current = (await QaFindingEndpoints.FetchFindingAsync(db, findingId)).ToDto();
+
+            var title = data.Title?.Trim();
+            if (title is not null && (title.Length == 0 || title.Length > 240))
+                throw ApiException.BadRequest("Judul wajib diisi, maksimal 240 karakter.");
+
+            var oldDescription = current.Description ?? "";
+            var description = oldDescription;
+            if (data.Description is not null)
+            {
+                var text = LimitText(data.Description, "Deskripsi")
+                    ?? throw ApiException.BadRequest("Deskripsi tidak boleh kosong.");
+                description = text + oldDescription[LogStart(oldDescription)..];
+                if (description.Length > MaxDescriptionLength)
+                    throw ApiException.BadRequest(
+                        $"Finding log sudah mencapai batas {MaxDescriptionLength} karakter.");
+            }
+
+            var kategori = data.kategori is null ? null : NormalizeKategori(data.kategori);
+
+            string? environment = null;
+            int? periodId = null;
+            if (data.Environment is not null)
+            {
+                var requested = NormalizeEnvironment(data.Environment);
+                if (requested != current.Environment)
+                {
+                    environment = requested;
+                    periodId = await ActivePeriodIdAsync(db, current.ProjectId, requested);
+                }
+            }
+
+            // Syarat di WHERE: masih Open dan belum diubah orang lain sejak dibaca.
+            var affected = await db.ExecuteAsync(
+                $"""
+                UPDATE f
+                   SET Title = COALESCE(@p1, f.Title),
+                       [Description] = @p2,
+                       Kategori = COALESCE(@p3, f.Kategori),
+                       Pengali = COALESCE(@p4, f.Pengali),
+                       Severity = COALESCE(@p5, f.Severity),
+                       [Environment] = COALESCE(@p6, f.[Environment]),
+                       QaPeriodId = COALESCE(@p7, f.QaPeriodId)
+                  FROM dbo.QaFindings f
+                 WHERE f.Id=@p0
+                   AND ISNULL(f.[Description], N'')=@p8
+                   AND ({StatusSql})='Open'
+                """,
+                SqlParams.Positional(
+                    findingId, title, description, kategori,
+                    kategori is null ? null : QaFindingEndpoints.KategoriPengali[kategori],
+                    kategori is null ? null : QaFindingEndpoints.KategoriSeverity[kategori],
+                    environment, periodId, oldDescription));
+            if (affected == 0)
+                throw ApiException.BadRequest(
+                    "Laporan sudah diproses atau baru saja berubah. Muat ulang halaman.");
             return await DetailAsync(db, findingId);
         });
 
@@ -303,12 +453,7 @@ public static class ExternalQaEndpoints
             var steps = LimitText(data.StepsToReproduce, "Langkah");
             var expected = LimitText(data.ExpectedResult, "Hasil yang diharapkan");
             var actual = LimitText(data.ActualResult, "Hasil aktual");
-            var kategori = (data.kategori ?? "").Trim().ToLowerInvariant() switch
-            {
-                "fatal" => "Fatal",
-                "mayor" => "Mayor",
-                _ => "Minor"
-            };
+            var kategori = NormalizeKategori(data.kategori);
             var pengali = QaFindingEndpoints.KategoriPengali[kategori];
             var severity = QaFindingEndpoints.KategoriSeverity[kategori];
 
@@ -324,24 +469,16 @@ public static class ExternalQaEndpoints
                 SqlParams.Positional(data.ProjectId))
                 ?? throw ApiException.BadRequest("Proyek ini belum punya QA controller.");
 
-            var environment = (data.Environment ?? "").Trim().ToLowerInvariant() switch
-            {
-                "" or "production" => "Production",
-                "uat" or "testing" => "Testing",
-                _ => throw ApiException.BadRequest("Environment harus UAT atau Production.")
-            };
-
-            var periodId = await db.FetchOneAsync<int?>(
-                """
-                SELECT TOP 1 Id
-                  FROM dbo.QaProjectPeriods
-                 WHERE ProjectId=@p0 AND [Environment]=@p1 AND [Status]='Active'
-                 ORDER BY Id
-                """,
-                SqlParams.Positional(data.ProjectId, environment))
-                ?? throw ApiException.BadRequest(environment == "Testing"
-                    ? "UAT proyek ini sedang tidak aktif."
-                    : "Proyek ini belum punya periode Production.");
+            // Tanpa pilihan: UAT kalau sedang aktif, selain itu Production.
+            var environment = string.IsNullOrWhiteSpace(data.Environment)
+                ? await db.FetchOneAsync<int>(
+                    """
+                    SELECT COUNT(*) FROM dbo.QaProjectPeriods
+                     WHERE ProjectId=@p0 AND [Environment]='Testing' AND [Status]='Active'
+                    """,
+                    SqlParams.Positional(data.ProjectId)) > 0 ? "Testing" : "Production"
+                : NormalizeEnvironment(data.Environment);
+            var periodId = await ActivePeriodIdAsync(db, data.ProjectId, environment);
 
             var findingId = await db.TransactionAsync(async (conn, transaction) =>
             {
@@ -376,6 +513,88 @@ public static class ExternalQaEndpoints
             });
             return await DetailAsync(db, findingId);
         });
+
+        // Usulan ide bulanan dari bot. Satu ide per pelapor, per proyek, per bulan.
+        ext.MapPost("/ideas", async (ExternalIdeaCreate data, HttpContext http, Db db) =>
+        {
+            await RequireIdeaSchemaAsync(db);
+            var me = http.CurrentExternalUser();
+            var ids = await ProjectIdsAsync(db, me);
+            if (!ids.Contains(data.ProjectId))
+                throw ApiException.NotFound("Project not found");
+
+            var idea = LimitText(data.Idea, "Ide", MaxIdeaLength)
+                ?? throw ApiException.BadRequest("Ide wajib diisi.");
+            if (data.ImpactRating is null or < 1 or > 10)
+                throw ApiException.BadRequest("Rating dampak bisnis harus 1 sampai 10.");
+
+            var period = CurrentPeriod();
+            var already = await db.FetchOneAsync<int>(
+                """
+                SELECT COUNT(*) FROM dbo.IdeaSubmissions
+                 WHERE ProjectId=@p0 AND ExternalUserId=@p1 AND Period=@p2
+                """,
+                SqlParams.Positional(data.ProjectId, me.Id, period));
+            if (already > 0) throw ApiException.BadRequest(DuplicateIdeaMessage);
+
+            int newId;
+            try
+            {
+                newId = await db.InsertReturningIdAsync(
+                    """
+                    INSERT INTO dbo.IdeaSubmissions (ProjectId, ExternalUserId, IdeaText, ImpactRating, Period)
+                    VALUES (@p0, @p1, @p2, @p3, @p4)
+                    """,
+                    SqlParams.Positional(data.ProjectId, me.Id, idea, data.ImpactRating.Value, period));
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // Dua permintaan bersamaan lolos pengecekan di atas; batas unik database yang menahan.
+                throw ApiException.BadRequest(DuplicateIdeaMessage);
+            }
+
+            return await db.FetchOneAsync<IdeaDto>(
+                $"SELECT {IdeaColumns} FROM {IdeaFrom} WHERE i.Id=@p0",
+                SqlParams.Positional(newId))
+                ?? throw new InvalidOperationException("Idea insert did not return a row");
+        });
+
+        // Usulan milik sendiri; period opsional (YYYY-MM).
+        ext.MapGet("/ideas", async (string? period, HttpContext http, Db db) =>
+        {
+            await RequireIdeaSchemaAsync(db);
+            var values = new List<object?> { http.CurrentExternalUser().Id };
+            var where = "i.ExternalUserId=@p0";
+            if (!string.IsNullOrWhiteSpace(period))
+            {
+                RequirePeriod(period);
+                where += " AND i.Period=@p1";
+                values.Add(period);
+            }
+            return await db.FetchAllAsync<IdeaDto>(
+                $"SELECT {IdeaColumns} FROM {IdeaFrom} WHERE {where} ORDER BY i.CreatedAt DESC, i.Id DESC",
+                SqlParams.Positional(values));
+        });
+    }
+
+    internal static async Task RequireIdeaSchemaAsync(Db db)
+    {
+        var ready = await SchemaCache.CheckAsync(db,
+            "SELECT CASE WHEN OBJECT_ID('dbo.IdeaSubmissions', 'U') IS NULL THEN 0 ELSE 1 END");
+        if (!ready)
+            throw ApiException.ServiceUnavailable("Fitur ide belum aktif. Jalankan migrasi 024.");
+    }
+
+    // Bulan berjalan menurut WIB (UTC+7), bentuk 2026-12.
+    internal static string CurrentPeriod() =>
+        DateTime.UtcNow.AddHours(7).ToString("yyyy-MM", CultureInfo.InvariantCulture);
+
+    internal static void RequirePeriod(string period)
+    {
+        if (period.Length != 7 || period[4] != '-' ||
+            !DateTime.TryParseExact(period + "-01", "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            throw ApiException.BadRequest("period harus berformat YYYY-MM.");
     }
 
     private static async Task<List<int>> ProjectIdsAsync(Db db, ExternalUserRow me) =>
@@ -407,15 +626,11 @@ public static class ExternalQaEndpoints
    
     // Menambah teks di akhir Finding log. Dipakai pelapor (notes) dan tim (ask-reporter).
     internal static async Task<string> AppendToLogAsync(
-        Db db, int findingId, string? input, string label, string heading)
+        Db db, int findingId, string? input, string label, string heading, string sender)
     {
         await RequireNotClosedAsync(db, findingId);
 
-        var text = LimitText(input, label, MaxNoteLength)
-            ?? throw ApiException.BadRequest($"{label} tidak boleh kosong.");
-        var sentAt = DateTime.UtcNow.AddHours(7)
-            .ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture);
-        var note = $"\n\n[{heading} - {sentAt} WIB]\n{text}";
+        var note = LogNote(input, label, heading, sender);
 
         // Satu UPDATE, supaya dua kiriman bersamaan tidak saling menimpa.
         var affected = await db.ExecuteAsync(
@@ -429,8 +644,28 @@ public static class ExternalQaEndpoints
         if (affected == 0)
             throw ApiException.BadRequest(
                 $"Finding log sudah mencapai batas {MaxDescriptionLength} karakter.");
-        return text;
+        return input!.Trim();
     }
+
+    // Satu blok di Finding log: judul, waktu WIB, jabatan pengirim, lalu isinya.
+    internal static string LogNote(string? input, string label, string heading, string sender)
+    {
+        var text = LimitText(input, label, MaxNoteLength)
+            ?? throw ApiException.BadRequest($"{label} tidak boleh kosong.");
+        var sentAt = DateTime.UtcNow.AddHours(7)
+            .ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture);
+        return $"\n\n[{heading} - {sentAt} WIB · {sender}]\n{text}";
+    }
+
+    // Pelapor hanya diberi tahu jabatan, bukan nama.
+    internal static string SenderLabel(string? role) => role switch
+    {
+        "QA" => "QA",
+        "UI/UX" => "UI/UX",
+        "Backend Dev" or "AI Engineer" => "Developer",
+        "Product Manager" or "Super Admin" => "PM",
+        _ => "Team"
+    };
 
     private static async Task<ExternalFindingDetailDto> DetailAsync(Db db, int findingId)
     {
@@ -460,6 +695,35 @@ public static class ExternalQaEndpoints
             FoundAt = f.FoundAt,
         };
     }
+
+    private static string NormalizeKategori(string? value) =>
+        (value ?? "").Trim().ToLowerInvariant() switch
+        {
+            "fatal" => "Fatal",
+            "mayor" => "Mayor",
+            _ => "Minor"
+        };
+
+    private static string NormalizeEnvironment(string? value) =>
+        (value ?? "").Trim().ToLowerInvariant() switch
+        {
+            "" or "production" => "Production",
+            "uat" or "testing" => "Testing",
+            _ => throw ApiException.BadRequest("Environment harus UAT atau Production.")
+        };
+
+    private static async Task<int> ActivePeriodIdAsync(Db db, int projectId, string environment) =>
+        await db.FetchOneAsync<int?>(
+            """
+            SELECT TOP 1 Id
+              FROM dbo.QaProjectPeriods
+             WHERE ProjectId=@p0 AND [Environment]=@p1 AND [Status]='Active'
+             ORDER BY Id
+            """,
+            SqlParams.Positional(projectId, environment))
+        ?? throw ApiException.BadRequest(environment == "Testing"
+            ? "UAT proyek ini sedang tidak aktif."
+            : "Proyek ini belum punya periode Production.");
 
     private static string? LimitText(string? value, string label, int max = MaxTextLength)
     {

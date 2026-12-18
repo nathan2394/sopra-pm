@@ -39,6 +39,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import LogMessages, { splitLog } from "@/components/LogMessages";
 
 const PROJECT_KEY = "qa-mobile-project";
 
@@ -153,6 +154,8 @@ export default function MobileHome() {
   const sum = summarizeProject(shown);
   const counts = shown.reduce((acc, f) => {
     const key = statusOf(f).key;
+    // Menunggu pelapor, bukan QA; sama dengan daftar To Retest.
+    if (key === "ready" && f.reported_by_role === "Eksternal") return acc;
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
@@ -164,7 +167,11 @@ export default function MobileHome() {
   const toRetest = project
     ? findings
         .filter(
-          (f) => f.project_id === project.id && statusOf(f).key === "ready",
+          // Laporan pelapor eksternal menunggu pelapornya, bukan QA.
+          (f) =>
+            f.project_id === project.id &&
+            statusOf(f).key === "ready" &&
+            f.reported_by_role !== "Eksternal",
         )
         .sort(
           (a, b) =>
@@ -533,8 +540,11 @@ export default function MobileHome() {
                     Finding log
                   </div>
                   <p className="mt-1 whitespace-pre-line text-slate-800">
-                    {retestFor.description}
+                    {splitLog(retestFor.description).original}
                   </p>
+                  <div className="mt-2">
+                    <LogMessages messages={splitLog(retestFor.description).messages} />
+                  </div>
                   <p className="mt-1 text-xs text-slate-500">
                     {retestFor.reported_by_name || "—"}
                   </p>
@@ -552,9 +562,6 @@ export default function MobileHome() {
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Developer response
                   </div>
-                  <p className="mt-1 whitespace-pre-line text-slate-800">
-                    {retestFor.check_note || "—"}
-                  </p>
                   <p className="mt-1 text-xs text-slate-500">
                     {retestFor.check_by_name || "—"} ·{" "}
                     {timeAgo(dateOf(retestFor.check_at))}

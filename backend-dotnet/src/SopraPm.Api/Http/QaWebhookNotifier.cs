@@ -86,6 +86,20 @@ public sealed class QaWebhookNotifier
         return true;
     }
 
+    /// <summary>Minta tim AI membuat rangkuman ide bulanan. False bila webhook belum dikonfigurasi.</summary>
+    public bool NotifyIdeaSummaryRequested(int summaryId, string period)
+    {
+        if (string.IsNullOrWhiteSpace(_url)) return false;
+
+        Send(new
+        {
+            @event = "ideas.summary_requested",
+            summary_id = summaryId,
+            period,
+        }, summaryId);
+        return true;
+    }
+
     // Fire-and-forget: tombol di web tidak boleh menunggu atau gagal karena webhook.
     private void Send(object payload, int findingId)
     {

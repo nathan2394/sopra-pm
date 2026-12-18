@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  CaretLeft,
   CaretRight,
   CheckCircle,
   ClockCountdown,
@@ -69,8 +70,18 @@ export default function ExternalPortal() {
   const [findings, setFindings] = useState([]);
   const [segment, setSegment] = useState("mine");
   const [search, setSearch] = useState("");
-  const [projectId, setProjectId] = useState(ALL);
-  const [environment, setEnvironment] = useState(ALL);
+  // Proyek dan tab disimpan di alamat, supaya tidak hilang saat halaman dimuat ulang.
+  const [params, setParams] = useSearchParams();
+  const selectedId = Number(params.get("project")) || null;
+  const environment = ENVIRONMENTS.includes(params.get("env"))
+    ? params.get("env")
+    : ALL;
+  const setEnvironment = (env) => {
+    const next = new URLSearchParams(params);
+    if (env === ALL) next.delete("env");
+    else next.set("env", env);
+    setParams(next, { replace: true });
+  };
   const [status, setStatus] = useState(ALL);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -115,26 +126,42 @@ export default function ExternalPortal() {
     };
   }, [signedIn]);
 
-  const mine = useMemo(() => findings.filter((f) => f.is_mine), [findings]);
-  const notifications = useNotifications(me?.id, mine, openId);
+  // Kalau hanya punya satu proyek, langsung masuk ke proyek itu.
+  const project =
+    projects.length === 1
+      ? projects[0]
+      : projects.find((p) => p.id === selectedId);
+  // Lonceng tetap untuk semua proyek; daftar dan angka hanya proyek terpilih.
+  const allMine = useMemo(() => findings.filter((f) => f.is_mine), [findings]);
+  const notifications = useNotifications(me?.id, allMine, openId);
+  const projectFindings = useMemo(
+    () => findings.filter((f) => f.project_id === project?.id),
+    [findings, project?.id],
+  );
+  const scoped = useMemo(
+    () =>
+      projectFindings.filter(
+        (f) => environment === ALL || f.environment === environment,
+      ),
+    [projectFindings, environment],
+  );
+  const mine = useMemo(() => scoped.filter((f) => f.is_mine), [scoped]);
   const countMine = (value) =>
     mine.filter((f) => matchesStatus(f, value)).length;
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return (segment === "mine" ? mine : findings).filter(
+    return (segment === "mine" ? mine : scoped).filter(
       (f) =>
         (!query ||
           `${f.title} ${f.bug_ref || ""}`.toLowerCase().includes(query)) &&
-        (projectId === ALL || f.project_id === Number(projectId)) &&
-        (environment === ALL || f.environment === environment) &&
         matchesStatus(f, status),
     );
-  }, [findings, mine, segment, search, projectId, environment, status]);
+  }, [scoped, mine, segment, search, status]);
 
   const pager = usePagination(
     rows,
-    [segment, search, projectId, environment, status].join("|"),
+    [project?.id, segment, search, environment, status].join("|"),
   );
 
   if (!signedIn) return <Navigate to="/login" replace />;
@@ -151,9 +178,13 @@ export default function ExternalPortal() {
 
   const clearFilters = () => {
     setSearch("");
-    setProjectId(ALL);
-    setEnvironment(ALL);
     setStatus(ALL);
+  };
+
+  const openProject = (id) => {
+    clearFilters();
+    setSegment("mine");
+    setParams(id ? { project: String(id) } : {});
   };
 
   // Filter lain dikosongkan supaya jumlah baris sama dengan angka di KPI.
@@ -161,9 +192,7 @@ export default function ExternalPortal() {
     const active =
       segment === "mine" &&
       status === value &&
-      !search.trim() &&
-      projectId === ALL &&
-      environment === ALL;
+      !search.trim();
     return {
       active: active && value !== ALL,
       onClick: () => {
@@ -178,14 +207,20 @@ export default function ExternalPortal() {
     <Button
       className="bg-blue-600 hover:bg-blue-700"
       onClick={() => setReporting(true)}
+      disabled={environment === "Testing" && !project?.uat_active}
+      title={
+        environment === "Testing" && !project?.uat_active
+          ? "UAT is not active for this project"
+          : undefined
+      }
       data-testid="portal-report"
     >
       <Plus size={16} className="mr-1.5" />
-      Report a finding
+      Add finding
     </Button>
   );
 
-  const sourceCount = segment === "mine" ? mine.length : findings.length;
+  const sourceCount = segment === "mine" ? mine.length : scoped.length;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -240,14 +275,30 @@ export default function ExternalPortal() {
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
+            {project && projects.length > 1 && (
+              <button
+                type="button"
+                onClick={() => openProject(null)}
+                className="mb-1 flex items-center gap-1 text-sm text-blue-700"
+                data-testid="portal-all-projects"
+              >
+                <CaretLeft size={14} /> All projects
+              </button>
+            )}
             <h1 className="break-words text-2xl font-semibold text-slate-900">
-              {me?.name ? `Hi, ${me.name}` : "Reporter Portal"}
+              {project
+                ? project.name
+                : me?.name
+                  ? `Hi, ${me.name}`
+                  : "Reporter Portal"}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Track the issues you reported and their progress.
+              {project
+                ? "Track the issues you reported and their progress."
+                : "Choose a project to see its findings and report a problem."}
             </p>
           </div>
-          {!loading && !error && projects.length > 0 && reportButton}
+          {!loading && !error && project && reportButton}
         </div>
 
         {loading ? (
@@ -268,8 +319,41 @@ export default function ExternalPortal() {
             An admin will assign you to a project. You can report findings after
             that.
           </Message>
+        ) : !project ? (
+          <ProjectPicker
+            projects={projects}
+            findings={findings}
+            onPick={openProject}
+          />
         ) : (
           <>
+            <div
+              className="flex w-full rounded-lg bg-slate-100 p-1 sm:w-fit"
+              data-testid="portal-env-tabs"
+            >
+              {[ALL, ...ENVIRONMENTS].map((env) => (
+                <button
+                  key={env}
+                  type="button"
+                  aria-pressed={environment === env}
+                  onClick={() => setEnvironment(env)}
+                  className={`flex-1 whitespace-nowrap rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+                    environment === env
+                      ? "bg-white text-blue-700 shadow-sm"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  {env === ALL ? "All" : envLabel(env)} (
+                  {
+                    projectFindings.filter(
+                      (f) => env === ALL || f.environment === env,
+                    ).length
+                  }
+                  )
+                </button>
+              ))}
+            </div>
+
             <section
               className="grid grid-cols-2 gap-y-4 lg:grid-cols-4 lg:divide-x lg:divide-slate-200"
               data-testid="portal-kpi-strip"
@@ -310,7 +394,7 @@ export default function ExternalPortal() {
               <div className="flex w-full rounded-lg bg-slate-100 p-1 sm:w-auto">
                 {[
                   ["mine", "My reports", mine.length],
-                  ["all", "All findings", findings.length],
+                  ["all", "All findings", scoped.length],
                 ].map(([key, label, count]) => (
                   <button
                     key={key}
@@ -340,20 +424,6 @@ export default function ExternalPortal() {
                   className="bg-white pl-9"
                 />
               </div>
-              {projects.length > 1 && (
-                <Filter
-                  label="Project"
-                  value={projectId}
-                  onChange={setProjectId}
-                  options={projects.map((p) => [String(p.id), p.name])}
-                />
-              )}
-              <Filter
-                label="Environment"
-                value={environment}
-                onChange={setEnvironment}
-                options={ENVIRONMENTS.map((env) => [env, envLabel(env)])}
-              />
               <Filter
                 label="Status"
                 value={status}
@@ -406,16 +476,16 @@ export default function ExternalPortal() {
         )}
       </main>
 
-      {reporting && (
+      {reporting && project && (
         <PortalReportDrawer
-          projects={projects}
+          project={project}
           findings={findings}
+          initialEnvironment={environment}
           onClose={() => setReporting(false)}
-          onCreated={() => {
+          onCreated={(finding) => {
             setReporting(false);
-            // Supaya laporan baru langsung terlihat.
-            clearFilters();
-            setSegment("mine");
+            // Buka proyek laporan itu supaya langsung terlihat.
+            openProject(finding.project_id);
             load();
           }}
         />
@@ -424,9 +494,80 @@ export default function ExternalPortal() {
         <PortalFindingDrawer
           findingId={openId}
           summary={findings.find((f) => f.id === openId)}
+          projects={projects}
+          onSaved={load}
           onClose={() => setOpenId(null)}
         />
       )}
+    </div>
+  );
+}
+
+function ProjectPicker({ projects, findings, onPick }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <table className="w-full table-fixed text-sm">
+        <thead className="border-b border-slate-200 text-left text-xs text-slate-500">
+          <tr>
+            <th className="px-4 py-3 font-medium">Project</th>
+            <th className="hidden w-[130px] px-4 py-3 font-medium sm:table-cell">
+              My reports
+            </th>
+            <th className="w-[110px] px-4 py-3 font-medium">Not closed</th>
+            <th className="w-[100px] px-4 py-3 font-medium">UAT</th>
+            <th className="w-10">
+              <span className="sr-only">Open</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {projects.map((p) => {
+            const mine = findings.filter(
+              (f) => f.project_id === p.id && f.is_mine,
+            );
+            return (
+              <tr
+                key={p.id}
+                onClick={() => onPick(p.id)}
+                className="cursor-pointer hover:bg-slate-50"
+                data-testid={`portal-project-${p.id}`}
+              >
+                <td className="px-4 py-3">
+                  <button
+                    type="button"
+                    className="flex max-w-full items-center gap-2 text-left font-medium text-slate-900"
+                    title={p.name}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: p.color || "#94a3b8" }}
+                    />
+                    <span className="truncate">{p.name}</span>
+                  </button>
+                </td>
+                <td className="hidden px-4 py-3 tabular-nums text-slate-600 sm:table-cell">
+                  {mine.length}
+                </td>
+                <td className="px-4 py-3 tabular-nums text-slate-600">
+                  {mine.filter((f) => f.status !== "Closed").length}
+                </td>
+                <td className="px-4 py-3">
+                  {p.uat_active ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </td>
+                <td className="pr-4 text-slate-400">
+                  <CaretRight size={16} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

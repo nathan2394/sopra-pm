@@ -27,11 +27,7 @@ const fieldCls =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm";
 
 // Sama dengan kategori yang diterima API eksternal.
-const CATEGORIES = [
-  ["Fatal", "border-red-400 bg-red-50 text-red-700"],
-  ["Mayor", "border-amber-400 bg-amber-50 text-amber-700"],
-  ["Minor", "border-blue-400 bg-blue-50 text-blue-700"],
-];
+const CATEGORIES = ["Fatal", "Mayor", "Minor"];
 
 // Kata umum yang membuat judul tidak terkait terlihat mirip.
 const COMMON_WORDS = ["menu", "page", "halaman", "the", "and", "dan", "yang"];
@@ -62,13 +58,17 @@ function findSimilar(findings, projectId, title) {
 }
 
 export default function PortalReportDrawer({
-  projects,
+  project,
   findings,
+  initialEnvironment,
   onClose,
   onCreated,
 }) {
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
-  const [environment, setEnvironment] = useState("Production");
+  // Mengikuti tab yang dibuka; di tab All, UAT didahulukan kalau aktif.
+  const environment =
+    project.uat_active && initialEnvironment !== "Production"
+      ? "Testing"
+      : "Production";
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -78,12 +78,11 @@ export default function PortalReportDrawer({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const project = projects.find((p) => p.id === Number(projectId));
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
   const similar = useMemo(
-    () => findSimilar(findings, Number(projectId), form.title),
-    [findings, projectId, form.title],
+    () => findSimilar(findings, project.id, form.title),
+    [findings, project.id, form.title],
   );
 
   const addFiles = (picked) => {
@@ -115,7 +114,7 @@ export default function PortalReportDrawer({
     try {
       const finding = await createExternalFinding({
         ...form,
-        project_id: Number(projectId),
+        project_id: project.id,
         environment,
       });
       const failed = await uploadFiles(finding.id, files);
@@ -128,7 +127,7 @@ export default function PortalReportDrawer({
             duration: 10000,
           },
         );
-      onCreated();
+      onCreated(finding);
     } catch (err) {
       const detail = err?.response?.data?.detail;
       setError(typeof detail === "string" ? detail : "Could not send the report.");
@@ -148,10 +147,10 @@ export default function PortalReportDrawer({
       >
         <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
           <SheetTitle className="text-lg font-semibold text-slate-900">
-            Report a finding
+            Add finding
           </SheetTitle>
           <SheetDescription className="text-xs text-slate-500">
-            The QA team of the project will check your report.
+            {project.name} · {envLabel(environment)}
           </SheetDescription>
         </SheetHeader>
         <form
@@ -159,39 +158,6 @@ export default function PortalReportDrawer({
           onSubmit={submit}
           className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4"
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="project">Project</Label>
-              <select
-                id="project"
-                className={fieldCls}
-                value={projectId}
-                onChange={(e) => {
-                  setProjectId(e.target.value);
-                  setEnvironment("Production");
-                }}
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="environment">Environment</Label>
-              <select
-                id="environment"
-                className={fieldCls}
-                value={environment}
-                onChange={(e) => setEnvironment(e.target.value)}
-              >
-                <option value="Production">Production</option>
-                {project?.uat_active && <option value="Testing">UAT</option>}
-              </select>
-            </div>
-          </div>
-
           <div className="space-y-1.5">
             <Label htmlFor="title">Menu</Label>
             <Input
@@ -251,24 +217,19 @@ export default function PortalReportDrawer({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Category</Label>
-            <div className="grid grid-cols-3 gap-2">
-              {CATEGORIES.map(([c, tone]) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={form.kategori === c}
-                  onClick={() => setForm({ ...form, kategori: c })}
-                  className={`rounded-lg border px-3 py-2 text-sm ${
-                    form.kategori === c
-                      ? `font-semibold ${tone}`
-                      : "border-slate-200 text-slate-600 hover:border-slate-300"
-                  }`}
-                >
+            <Label htmlFor="kategori">Category</Label>
+            <select
+              id="kategori"
+              className={fieldCls}
+              value={form.kategori}
+              onChange={set("kategori")}
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
                   {QA_KATEGORI_LABEL[c]}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
           </div>
 
           <div className="space-y-1.5">
@@ -340,7 +301,7 @@ export default function PortalReportDrawer({
               disabled={saving}
               className="bg-blue-600 hover:bg-blue-700"
             >
-              {saving ? "Sending…" : "Send report"}
+              {saving ? "Saving…" : "Save finding"}
             </Button>
           </SheetFooter>
         </div>
