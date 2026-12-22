@@ -6,7 +6,6 @@ import {
   CaretRight,
   DownloadSimple,
   MagnifyingGlass,
-  PencilSimple,
   Plus,
   TelegramLogo,
   Trash,
@@ -155,25 +154,39 @@ function LastReport({ iso }) {
   );
 }
 
-function AcctField({ label, hint, children }) {
+// Satu baris akun: teks biasa, input hanya muncul setelah Edit ditekan.
+function AcctRow({
+  label,
+  value,
+  editing,
+  onEdit,
+  onCancel,
+  actionLabel = "Edit",
+  hint,
+  testid,
+  children,
+}) {
   return (
-    <label className="block space-y-1">
-      <span className="text-xs font-medium text-slate-600">{label}</span>
-      {children}
-      {hint && <span className="block text-[11px] text-slate-400">{hint}</span>}
-    </label>
-  );
-}
-
-function Stat({ label, children }) {
-  return (
-    <div className="min-w-0 flex-1 px-3 py-2">
-      <div className="text-[11px] font-medium uppercase text-slate-400">
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-start gap-x-3">
+      <span className={`text-xs text-slate-500 ${editing ? "pt-2" : "pt-0.5"}`}>
         {label}
-      </div>
-      <div className="mt-0.5 truncate text-sm font-semibold text-slate-900">
-        {children}
-      </div>
+      </span>
+      {editing ? (
+        <div className="space-y-1">
+          {children}
+          {hint && <p className="text-[11px] text-slate-400">{hint}</p>}
+        </div>
+      ) : (
+        <span className="truncate text-sm text-slate-800">{value}</span>
+      )}
+      <button
+        type="button"
+        onClick={editing ? onCancel : onEdit}
+        className={`text-xs font-semibold ${editing ? "pt-2" : "pt-0.5"} ${editing ? "text-slate-500 hover:text-slate-700" : "text-blue-600 hover:text-blue-700"}`}
+        data-testid={testid}
+      >
+        {editing ? "Cancel" : actionLabel}
+      </button>
     </div>
   );
 }
@@ -196,7 +209,7 @@ export default function ExternalReporters() {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [acct, setAcct] = useState({ name: "", email: "", password: "" });
-  const [editingAcct, setEditingAcct] = useState(false);
+  const [editField, setEditField] = useState(() => new Set());
 
   const load = async () => {
     try {
@@ -293,10 +306,23 @@ export default function ExternalReporters() {
   useEffect(() => {
     if (selected)
       setAcct({ name: selected.name, email: selected.email, password: "" });
-    setEditingAcct(false);
+    setEditField(new Set());
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!allowed) return <Navigate to="/" replace />;
+
+  const openField = (field) => setEditField((prev) => new Set(prev).add(field));
+  const cancelField = (field) => {
+    setAcct((a) => ({
+      ...a,
+      [field]: field === "password" ? "" : selected[field],
+    }));
+    setEditField((prev) => {
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  };
 
   const openUser = (u) => {
     setSelected(u);
@@ -330,6 +356,7 @@ export default function ExternalReporters() {
           email: updated.email,
         }));
         setAcct({ name: updated.name, email: updated.email, password: "" });
+        setEditField(new Set());
       } catch (e) {
         // Proyek tidak disimpan bila akun gagal, supaya admin bisa memperbaiki isian dulu.
         toast.error(errorText(e, "Couldn't save the account"));
@@ -667,205 +694,221 @@ export default function ExternalReporters() {
         open={Boolean(selected)}
         onOpenChange={(next) => !next && !busy && setSelected(null)}
       >
-        <SheetContent side="right" className="flex flex-col gap-4 sm:max-w-md">
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md"
+        >
           {selected && (
             <>
-              <SheetHeader className="text-left">
+              <SheetHeader className="space-y-0 border-b border-slate-200 px-5 py-4 pr-12 text-left">
                 <div className="flex items-center gap-3">
-                  <Initials name={selected.name} size="h-11 w-11 text-sm" />
+                  <Initials name={selected.name} size="h-10 w-10 text-sm" />
                   <div className="min-w-0 flex-1">
-                    <SheetTitle className="truncate">
+                    <SheetTitle className="truncate text-base">
                       {selected.name}
                     </SheetTitle>
-                    <SheetDescription className="truncate">
+                    <SheetDescription className="truncate text-xs text-slate-500">
                       {selected.email}
                     </SheetDescription>
                   </div>
-                  {!editingAcct && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mr-6 shrink-0"
-                      onClick={() => setEditingAcct(true)}
-                      data-testid="external-edit"
-                    >
-                      <PencilSimple size={14} /> Edit
-                    </Button>
-                  )}
                 </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  {selected.report_count || 0}{" "}
+                  {(selected.report_count || 0) === 1 ? "report" : "reports"}
+                  {" · "}
+                  <span
+                    className={
+                      selected.open_count
+                        ? "font-semibold text-red-600"
+                        : undefined
+                    }
+                  >
+                    {selected.open_count || 0} open
+                  </span>
+                  {" · "}
+                  {asDate(selected.last_report_at)
+                    ? `last report ${relative(asDate(selected.last_report_at))}`
+                    : "no reports yet"}
+                </p>
               </SheetHeader>
 
-              {editingAcct && (
-                <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase text-slate-500">
-                      Edit account
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAcct({
-                          name: selected.name,
-                          email: selected.email,
-                          password: "",
-                        });
-                        setEditingAcct(false);
-                      }}
-                      className="text-xs font-semibold text-slate-500 hover:text-slate-700"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  <AcctField label="Name">
+              <div className="min-h-0 flex-1 divide-y divide-slate-200 overflow-y-auto">
+                <section className="space-y-3 px-5 py-4">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Account
+                  </h3>
+                  <AcctRow
+                    label="Name"
+                    value={selected.name}
+                    editing={editField.has("name")}
+                    onEdit={() => openField("name")}
+                    onCancel={() => cancelField("name")}
+                    testid="external-edit-name-toggle"
+                  >
                     <Input
+                      autoFocus
                       value={acct.name}
                       onChange={(e) =>
                         setAcct((a) => ({ ...a, name: e.target.value }))
                       }
-                      className="h-9 text-sm"
+                      className="h-8 text-sm"
                       data-testid="external-edit-name"
                     />
-                  </AcctField>
-                  <AcctField label="Email">
+                  </AcctRow>
+                  <AcctRow
+                    label="Email"
+                    value={selected.email}
+                    editing={editField.has("email")}
+                    onEdit={() => openField("email")}
+                    onCancel={() => cancelField("email")}
+                    testid="external-edit-email-toggle"
+                  >
                     <Input
+                      autoFocus
                       type="email"
                       value={acct.email}
                       onChange={(e) =>
                         setAcct((a) => ({ ...a, email: e.target.value }))
                       }
-                      className="h-9 text-sm"
+                      className="h-8 text-sm"
                       data-testid="external-edit-email"
                     />
-                  </AcctField>
-                  <AcctField label="New password" hint="Leave blank to keep the current password.">
+                  </AcctRow>
+                  <AcctRow
+                    label="Password"
+                    value="••••••••"
+                    actionLabel="Change"
+                    hint="Leave blank to keep the current password."
+                    editing={editField.has("password")}
+                    onEdit={() => openField("password")}
+                    onCancel={() => cancelField("password")}
+                    testid="external-edit-password-toggle"
+                  >
                     <Input
+                      autoFocus
                       type="password"
                       autoComplete="new-password"
+                      placeholder="New password"
                       value={acct.password}
                       onChange={(e) =>
                         setAcct((a) => ({ ...a, password: e.target.value }))
                       }
-                      className="h-9 text-sm"
+                      className="h-8 text-sm"
                       data-testid="external-edit-password"
                     />
-                  </AcctField>
-                </div>
-              )}
+                  </AcctRow>
+                </section>
 
-              <div className="flex divide-x divide-slate-200 rounded-lg border border-slate-200">
-                <Stat label="Reports">{selected.report_count || 0}</Stat>
-                <Stat label="Open">
-                  <span
-                    className={selected.open_count ? "text-red-600" : undefined}
-                  >
-                    {selected.open_count || 0}
-                  </span>
-                </Stat>
-                <Stat label="Last report">
-                  {asDate(selected.last_report_at)
-                    ? relative(asDate(selected.last_report_at))
-                    : "Never"}
-                </Stat>
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-sm">
-                <span className="flex items-center gap-2 text-slate-700">
-                  Telegram <TelegramBadge linked={selected.telegram_linked} />
-                </span>
-                {selected.telegram_linked && (
-                  <button
-                    type="button"
-                    onClick={unlink}
-                    disabled={busy}
-                    className="text-xs font-semibold text-red-600 hover:text-red-700"
-                  >
-                    Unlink Telegram
-                  </button>
-                )}
-              </div>
-
-              <div className="flex min-h-0 flex-1 flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-slate-500">
-                    Projects they can report to
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {picked.length} selected
-                  </span>
-                </div>
-                <div className="relative">
-                  <MagnifyingGlass
-                    size={14}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <Input
-                    value={projectSearch}
-                    onChange={(e) => setProjectSearch(e.target.value)}
-                    placeholder="Search projects…"
-                    className="h-9 pl-8 text-sm"
-                  />
-                </div>
-                <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-                  {sheetProjects.map((p) => (
-                    <label
-                      key={p.id}
-                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
-                        picked.includes(p.id)
-                          ? "border-blue-200 bg-blue-50/60"
-                          : "border-slate-200 hover:bg-slate-50"
-                      }`}
+                <section className="flex items-center justify-between gap-3 px-5 py-3">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Telegram
+                    </h3>
+                    <TelegramBadge linked={selected.telegram_linked} />
+                  </div>
+                  {selected.telegram_linked && (
+                    <button
+                      type="button"
+                      onClick={unlink}
+                      disabled={busy}
+                      className="text-xs font-semibold text-red-600 hover:text-red-700 disabled:text-slate-400"
                     >
-                      <input
-                        type="checkbox"
-                        checked={picked.includes(p.id)}
-                        onChange={(e) =>
-                          setPicked((ids) =>
-                            e.target.checked
-                              ? [...ids, p.id]
-                              : ids.filter((id) => id !== p.id),
-                          )
-                        }
-                        className="h-4 w-4 accent-blue-600"
-                      />
-                      <span className="min-w-0 flex-1 truncate text-slate-800">
-                        {p.name}
-                      </span>
-                      {p.status === "Archived" ? (
-                        <span className="text-[11px] text-slate-400">
-                          Archived
-                        </span>
-                      ) : (
-                        p.code && (
-                          <span className="text-[11px] font-semibold text-slate-400">
-                            {p.code}
-                          </span>
-                        )
-                      )}
-                    </label>
-                  ))}
-                  {!sheetProjects.length && (
-                    <p className="py-4 text-center text-sm text-slate-400">
-                      No projects match.
-                    </p>
+                      Unlink
+                    </button>
                   )}
-                </div>
+                </section>
+
+                <section className="space-y-2 px-5 py-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Projects
+                    </h3>
+                    <span className="text-xs text-slate-400">
+                      {picked.length} selected
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <MagnifyingGlass
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <Input
+                      value={projectSearch}
+                      onChange={(e) => setProjectSearch(e.target.value)}
+                      placeholder="Search projects…"
+                      className="h-9 pl-8 text-sm"
+                    />
+                  </div>
+                  <div className="-mx-2">
+                    {sheetProjects.map((p) => (
+                      <label
+                        key={p.id}
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-sm ${
+                          picked.includes(p.id)
+                            ? "bg-blue-50/50"
+                            : "hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(p.id)}
+                          onChange={(e) =>
+                            setPicked((ids) =>
+                              e.target.checked
+                                ? [...ids, p.id]
+                                : ids.filter((id) => id !== p.id),
+                            )
+                          }
+                          className="h-4 w-4 accent-blue-600"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-slate-800">
+                          {p.name}
+                        </span>
+                        {p.status === "Archived" ? (
+                          <span className="text-[11px] text-slate-400">
+                            Archived
+                          </span>
+                        ) : (
+                          p.code && (
+                            <span className="text-[11px] font-semibold text-slate-400">
+                              {p.code}
+                            </span>
+                          )
+                        )}
+                      </label>
+                    ))}
+                    {!sheetProjects.length && (
+                      <p className="py-4 text-center text-sm text-slate-400">
+                        No projects match.
+                      </p>
+                    )}
+                  </div>
+                </section>
               </div>
 
-              <div className="flex items-center gap-2 border-t border-slate-200 pt-3">
-                <Button
-                  variant="ghost"
-                  className="text-red-600 hover:bg-red-50 hover:text-red-700 disabled:text-slate-400"
-                  onClick={removeAccount}
-                  disabled={busy || (selected.report_count || 0) > 0}
-                  title={
-                    (selected.report_count || 0) > 0
-                      ? `Has ${selected.report_count} reports, so it can't be deleted`
-                      : "Delete this account"
-                  }
-                  data-testid="external-delete"
-                >
-                  <Trash size={16} /> Delete
-                </Button>
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-5 py-3">
+                {(selected.report_count || 0) > 0 ? (
+                  <span
+                    className="basis-full text-xs text-slate-400 sm:basis-auto"
+                    data-testid="external-delete-blocked"
+                  >
+                    Can't delete: has {selected.report_count}{" "}
+                    {selected.report_count === 1 ? "report" : "reports"}
+                  </span>
+                ) : (
+                  <div className="basis-full sm:basis-auto">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="-ml-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={removeAccount}
+                      disabled={busy}
+                      data-testid="external-delete"
+                    >
+                      <Trash size={16} /> Delete account
+                    </Button>
+                  </div>
+                )}
                 <div className="flex-1" />
                 <Button
                   variant="outline"

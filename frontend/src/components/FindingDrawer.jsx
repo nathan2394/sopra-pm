@@ -132,6 +132,13 @@ function ViewBody({
     ["retest_note", retestNote, finding.retest_note || ""],
   ].filter(([, next, current]) => next !== current);
   const testerDirty = canTester && diffs.length > 0;
+  // Sejak In fix isi laporan disembunyikan; tombol Edit report membukanya lagi.
+  const [showFields, setShowFields] = useState(false);
+  const afterOpen = status.key !== "open";
+  const fieldsHidden = afterOpen && !showFields;
+  const reportEdited = diffs.some(([key]) =>
+    ["title", "description", "kategori"].includes(key),
+  );
 
   const saveTester = async () => {
     if (!diffs.length) return;
@@ -268,6 +275,42 @@ function ViewBody({
             <SectionTitle locked={!canEditTest}>Testing · Tester</SectionTitle>
             {canEditTest ? (
               <div className="space-y-3">
+                {fieldsHidden ? (
+                  <div className="space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-800">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
+                        <ReadField label="Menu">{finding.title}</ReadField>
+                        <ReadField label="Category">
+                          {QA_KATEGORI_LABEL[finding.kategori] ||
+                            finding.kategori}
+                        </ReadField>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => setShowFields(true)}
+                        data-testid={`qa-edit-report-${no}`}
+                      >
+                        Edit report
+                      </Button>
+                    </div>
+                    <ReadField label="Finding log">{log.original}</ReadField>
+                  </div>
+                ) : (
+                  <>
+                {afterOpen && (
+                  <div className="flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={reportEdited}
+                      onClick={() => setShowFields(false)}
+                    >
+                      Hide report fields
+                    </Button>
+                  </div>
+                )}
                 <div className="grid grid-cols-[1fr_140px] gap-3">
                   <div>
                     <label className={labelCls}>Menu</label>
@@ -303,6 +346,8 @@ function ViewBody({
                     data-testid={`qa-log-${no}`}
                   />
                 </div>
+                  </>
+                )}
                 {canRetest ? (
                   <>
                     <div>

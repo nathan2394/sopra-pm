@@ -1003,7 +1003,7 @@ export default function QaFindings() {
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[64rem] text-[13px]">
-                <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                <thead className="bg-slate-50 text-left text-xs text-slate-500">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Project</th>
                     <th className="px-3 py-2.5 font-semibold">SIT</th>
@@ -1985,7 +1985,7 @@ export default function QaFindings() {
                   ].map((label) => (
                     <Th
                       key={label}
-                      className="text-[11px] uppercase tracking-wider"
+                      className="text-xs"
                     >
                       {label}
                     </Th>

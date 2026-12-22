@@ -27,6 +27,7 @@ import NotificationBell, {
   useNotifications,
 } from "@/components/external/NotificationBell";
 import TablePager, { usePagination } from "@/components/TablePager";
+import PortalMobile from "@/components/external/PortalMobile";
 import PortalFindingDrawer from "@/components/external/PortalFindingDrawer";
 import PortalReportDrawer from "@/components/external/PortalReportDrawer";
 import StatusBadge, {
@@ -35,6 +36,7 @@ import StatusBadge, {
   STATUSES,
 } from "@/components/external/StatusBadge";
 import { envLabel, TELEGRAM_BOT_URL } from "@/lib/constants";
+import useIsMobile from "@/lib/useIsMobile";
 import {
   clearExternalToken,
   fetchExternalFindings,
@@ -88,6 +90,7 @@ export default function ExternalPortal() {
   const [reporting, setReporting] = useState(false);
   const [openId, setOpenId] = useState(null);
   const signedIn = !!getExternalToken();
+  const isMobile = useIsMobile();
 
   const load = useCallback(async () => {
     try {
@@ -114,9 +117,13 @@ export default function ExternalPortal() {
   // Perbarui daftar berkala dan saat tab dibuka lagi, supaya notifikasi muncul.
   useEffect(() => {
     if (!signedIn) return undefined;
+    // Proyek ikut dimuat ulang supaya proyek yang baru ditambahkan admin muncul.
     const refresh = () =>
-      fetchExternalFindings()
-        .then(setFindings)
+      Promise.all([fetchExternalFindings(), fetchExternalProjects()])
+        .then(([findingList, projectList]) => {
+          setFindings(findingList);
+          setProjects(projectList);
+        })
         .catch(() => {});
     const timer = setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
@@ -202,6 +209,116 @@ export default function ExternalPortal() {
       },
     };
   };
+
+  const drawers = (
+    <>
+      {reporting && project && (
+        <PortalReportDrawer
+          project={project}
+          findings={findings}
+          initialEnvironment={environment}
+          onClose={() => setReporting(false)}
+          onCreated={(finding) => {
+            setReporting(false);
+            // Buka proyek laporan itu supaya langsung terlihat.
+            openProject(finding.project_id);
+            load();
+          }}
+        />
+      )}
+      {openId && (
+        <PortalFindingDrawer
+          findingId={openId}
+          summary={findings.find((f) => f.id === openId)}
+          projects={projects}
+          onSaved={load}
+          onClose={() => setOpenId(null)}
+        />
+      )}
+    </>
+  );
+
+  if (isMobile) {
+    const showStatus = (value) => {
+      clearFilters();
+      setSegment("mine");
+      setStatus(value);
+    };
+    return (
+      <>
+        <PortalMobile
+          me={me}
+          projects={projects}
+          findings={findings}
+          project={project}
+          loading={loading}
+          error={error}
+          onRetry={retry}
+          allValue={ALL}
+          environments={[ALL, ...ENVIRONMENTS]}
+          environment={environment}
+          onEnvironment={setEnvironment}
+          projectFindings={projectFindings}
+          mineCount={mine.length}
+          scopedCount={scoped.length}
+          kpis={[
+            {
+              label: "My reports",
+              value: ALL,
+              count: mine.length,
+              icon: <ListChecks size={16} />,
+              iconClass: "bg-slate-100 text-slate-600",
+            },
+            {
+              label: "In progress",
+              value: IN_PROGRESS,
+              count: countMine(IN_PROGRESS),
+              icon: <WarningCircle size={16} />,
+              iconClass: "bg-amber-50 text-amber-600",
+            },
+            {
+              label: "Ready to retest",
+              value: "Ready to retest",
+              count: countMine("Ready to retest"),
+              icon: <ClockCountdown size={16} />,
+              iconClass: "bg-blue-50 text-blue-600",
+            },
+            {
+              label: "Closed",
+              value: "Closed",
+              count: countMine("Closed"),
+              icon: <CheckCircle size={16} />,
+              iconClass: "bg-emerald-50 text-emerald-600",
+            },
+          ]}
+          onKpi={showStatus}
+          onPickProject={openProject}
+          segment={segment}
+          onSegment={setSegment}
+          search={search}
+          onSearch={setSearch}
+          status={status}
+          onStatus={setStatus}
+          statusOptions={[
+            [ALL, "All"],
+            [IN_PROGRESS, "In progress"],
+            ...STATUSES.map((s) => [s, s]),
+          ]}
+          rows={rows}
+          resetKey={[project?.id, segment, search, environment, status].join(
+            "|",
+          )}
+          onClear={clearFilters}
+          onOpen={setOpenId}
+          onReport={() => setReporting(true)}
+          canReport={!(environment === "Testing" && !project?.uat_active)}
+          notifications={notifications}
+          onSignOut={signOut}
+        />
+        {drawers}
+      </>
+    );
+  }
 
   const reportButton = (
     <Button
@@ -476,29 +593,7 @@ export default function ExternalPortal() {
         )}
       </main>
 
-      {reporting && project && (
-        <PortalReportDrawer
-          project={project}
-          findings={findings}
-          initialEnvironment={environment}
-          onClose={() => setReporting(false)}
-          onCreated={(finding) => {
-            setReporting(false);
-            // Buka proyek laporan itu supaya langsung terlihat.
-            openProject(finding.project_id);
-            load();
-          }}
-        />
-      )}
-      {openId && (
-        <PortalFindingDrawer
-          findingId={openId}
-          summary={findings.find((f) => f.id === openId)}
-          projects={projects}
-          onSaved={load}
-          onClose={() => setOpenId(null)}
-        />
-      )}
+      {drawers}
     </div>
   );
 }
