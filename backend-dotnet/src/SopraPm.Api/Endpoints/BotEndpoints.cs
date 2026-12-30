@@ -43,6 +43,7 @@ public static class BotEndpoints
         public string? Summary { get; set; }
         public string? ImpactHighlight { get; set; }
         public List<IdeaEndpoints.IdeaThemeInput>? Themes { get; set; }
+        public List<string>? ActionPlan { get; set; }
         public string? RenderedText { get; set; }
         public string? Error { get; set; }
     }
@@ -53,7 +54,7 @@ public static class BotEndpoints
         public int ProjectId { get; init; }
         public string ProjectName { get; init; } = "";
         public string Idea { get; init; } = "";
-        public int ImpactRating { get; init; }
+        public int? ImpactRating { get; init; }   // 10, 8, 5, 2; null hanya untuk ide lama
         public string Period { get; init; } = "";
         public DateTime CreatedAt { get; init; }
         public int ReporterId { get; init; }
@@ -181,7 +182,7 @@ public static class BotEndpoints
             if (status == "failed")
             {
                 await db.ExecuteAsync(
-                    "UPDATE dbo.IdeaSummaries SET Status = 'Failed', CompletedAt = SYSUTCDATETIME() WHERE Id = @p0",
+                    "UPDATE dbo.IdeaSummaries SET Status = 'Failed' WHERE Id = @p0",
                     SqlParams.Positional(data.SummaryId.Value));
                 return Results.Ok(new { ok = true });
             }
@@ -223,6 +224,19 @@ public static class BotEndpoints
                 });
             }
 
+            // Rencana aksi opsional: butir kosong dibuang, kiriman lama tanpa field ini tetap diterima.
+            var plan = new List<string>();
+            foreach (var raw in data.ActionPlan ?? new List<string>())
+            {
+                var item = (raw ?? "").Trim();
+                if (item.Length == 0) continue;
+                if (item.Length > 1000)
+                    throw ApiException.BadRequest("Tiap butir action_plan maksimal 1000 karakter.");
+                plan.Add(item);
+            }
+            if (plan.Count > 10)
+                throw ApiException.BadRequest("action_plan maksimal 10 butir.");
+
             if (seen.Count > 0)
             {
                 var valid = await db.FetchAllAsync<int>(
@@ -246,7 +260,8 @@ public static class BotEndpoints
                 SqlParams.Positional(
                     data.SummaryId.Value, summary,
                     highlight.Length == 0 ? null : highlight,
-                    JsonSerializer.Serialize(clean),
+                    JsonSerializer.Serialize(
+                        new IdeaEndpoints.StoredSummary { Themes = clean, ActionPlan = plan }),
                     rendered.Length == 0 ? null : rendered,
                     data.Period));
             return Results.Ok(new { ok = true });
@@ -280,16 +295,17 @@ public static class BotEndpoints
     };
 
     // Dibandingkan lewat hash supaya waktu pengecekan tidak membocorkan isi kunci.
-    private static void RequireBotKey(HttpContext http, IConfiguration cfg)
+    internal static void RequireBotKey(
+        HttpContext http, IConfiguration cfg, string header = "X-Bot-Key")
     {
         var expected = cfg["TELEGRAM_BOT_SECRET"];
         if (string.IsNullOrWhiteSpace(expected))
             throw ApiException.ServiceUnavailable("Bot Telegram belum dikonfigurasi.");
 
-        var given = http.Request.Headers["X-Bot-Key"].ToString();
+        var given = http.Request.Headers[header].ToString();
         var a = SHA256.HashData(Encoding.UTF8.GetBytes(given));
         var b = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
         if (!CryptographicOperations.FixedTimeEquals(a, b))
-            throw ApiException.Unauthorized("Invalid bot key");
+            throw ApiException.Unauthorized($"Invalid {header}");
     }
 }

@@ -1,14 +1,17 @@
 import { dateOf, statusOf } from "@/lib/qaScore";
-import { splitLog } from "@/components/LogMessages";
+import { lastReplyAt, splitLog } from "@/components/LogMessages";
 
 /**
- * "Baru" markers for the mobile tickets, kept in this browser only. Nothing here
- * touches the API: a ticket is new when its latest change is later than the last
- * time it was opened (or, if never opened, than the moment this app was first used,
- * so old tickets do not all light up at once).
+ * "Baru" markers for QA tickets, kept in this browser only. Used by the mobile app
+ * and the desktop bell. Nothing here touches the API: a ticket is new when its
+ * latest change is later than the last time it was opened (or, if never opened,
+ * than the moment this app was first used, so old tickets do not all light up).
  */
 
 const keyOf = (userId) => `qa-mobile-seen:${userId}`;
+
+/** Fired after a ticket is marked read, so other views (the bell) can recount. */
+export const SEEN_EVENT = "qa-seen-changed";
 
 function read(userId) {
   try {
@@ -30,8 +33,14 @@ function write(userId, record) {
   }
 }
 
-/** When something happened on this ticket that this role should notice. */
-export function changeAtOf(finding, isDev) {
+const isExternal = (finding) => finding.reported_by_role === "Eksternal";
+
+/** Latest reply from the external reporter, or null. */
+const replyOf = (finding) =>
+  isExternal(finding) ? lastReplyAt(finding.description) : null;
+
+/** When a team member last did something this role should notice. */
+function teamChangeAt(finding, isDev) {
   if (!isDev) {
     // Tester: the developer responded.
     return finding.check_status ? dateOf(finding.check_at) : null;
@@ -43,8 +52,29 @@ export function changeAtOf(finding, isDev) {
   return null;
 }
 
-export function isUnseen(finding, isDev, userId, record) {
-  const changed = changeAtOf(finding, isDev);
+/**
+ * When something happened on this ticket that this role should notice.
+ * withReply=false leaves out reporter replies (the desktop bell; replies go to chat).
+ */
+export function changeAtOf(finding, isDev, withReply = true) {
+  const team = teamChangeAt(finding, isDev);
+  const reply = withReply ? replyOf(finding)?.at || null : null;
+  if (!team) return reply;
+  if (!reply) return team;
+  return reply > team ? reply : team;
+}
+
+/** Developers watch every ticket; testers their own plus external reports. */
+export function watches(finding, isDev, userId) {
+  return (
+    isDev ||
+    isExternal(finding) ||
+    Number(finding.reported_by_id) === Number(userId)
+  );
+}
+
+export function isUnseen(finding, isDev, userId, record, withReply = true) {
+  const changed = changeAtOf(finding, isDev, withReply);
   if (!changed) return false;
   const { baseline, seen } = record || read(userId);
   const since = new Date(seen[finding.id] || baseline);
@@ -57,17 +87,24 @@ export function markSeen(userId, finding, isDev) {
   const latest = Math.max(Date.now(), changed ? changed.getTime() : 0);
   record.seen[finding.id] = new Date(latest).toISOString();
   write(userId, record);
+  window.dispatchEvent(new Event(SEEN_EVENT));
 }
 
-/** Testers only watch tickets they reported; developers watch all of them. */
-export function unreadCount(findings, isDev, userId) {
+export function unreadCount(findings, isDev, userId, withReply = true) {
   if (!userId) return 0;
   const record = read(userId);
   return findings.filter(
     (finding) =>
-      (isDev || Number(finding.reported_by_id) === Number(userId)) &&
-      isUnseen(finding, isDev, userId, record),
+      watches(finding, isDev, userId) &&
+      isUnseen(finding, isDev, userId, record, withReply),
   ).length;
+}
+
+/** True when the reporter's reply is what is new on this ticket. */
+export function hasNewReply(finding, isDev, userId, record) {
+  const reply = replyOf(finding);
+  if (!reply || !isUnseen(finding, isDev, userId, record)) return false;
+  return changeAtOf(finding, isDev)?.getTime() === reply.at.getTime();
 }
 
 const CHECK_TEXT = {
@@ -77,9 +114,16 @@ const CHECK_TEXT = {
 };
 
 /** The notification line for a ticket, or null when this role has nothing to notice. */
-export function notificationOf(finding, isDev) {
-  const at = changeAtOf(finding, isDev);
+export function notificationOf(finding, isDev, withReply = true) {
+  const at = changeAtOf(finding, isDev, withReply);
   if (!at) return null;
+  const reply = withReply ? replyOf(finding) : null;
+  if (reply && reply.at.getTime() === at.getTime())
+    return {
+      at,
+      title: `Reporter replied · ${finding.bug_ref}`,
+      body: reply.body || finding.title,
+    };
   if (!isDev) {
     const who = finding.check_by_name || "Developer";
     return {
@@ -111,10 +155,10 @@ export function markAllSeen(userId, findings, isDev) {
   const record = read(userId);
   const now = new Date().toISOString();
   findings.forEach((finding) => {
-    if (isDev || Number(finding.reported_by_id) === Number(userId))
-      record.seen[finding.id] = now;
+    if (watches(finding, isDev, userId)) record.seen[finding.id] = now;
   });
   write(userId, record);
+  window.dispatchEvent(new Event(SEEN_EVENT));
 }
 
 /** Same read as unreadCount, exposed so a list can reuse one record per render. */

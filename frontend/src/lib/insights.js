@@ -1,4 +1,4 @@
-import { STATUSES } from "@/lib/constants";
+import { STATUSES, taskStatus } from "@/lib/constants";
 
 /**
  * Management roll-ups for the dashboard, computed from the plain backlog,
@@ -251,4 +251,28 @@ export function attentionItems(items, sprint, today) {
     }
   });
   return out.sort((a, b) => b.score - a.score);
+}
+
+/** A week's tasks under the backlog item each belongs to, busiest item first. */
+export function groupByItem(tasks) {
+  const map = new Map();
+  tasks.forEach((t) => {
+    if (!map.has(t.backlog_item_id)) {
+      map.set(t.backlog_item_id, {
+        id: t.backlog_item_id,
+        wbRef: t.item_wb_ref,
+        title: t.item_title,
+        status: t.item_status,
+        projectName: t.project_name,
+        tasks: [],
+      });
+    }
+    map.get(t.backlog_item_id).tasks.push(t);
+  });
+  return [...map.values()]
+    .map((g) => ({
+      ...g,
+      done: g.tasks.filter((t) => taskStatus(t.status) === "Complete").length,
+    }))
+    .sort((a, b) => b.tasks.length - a.tasks.length);
 }

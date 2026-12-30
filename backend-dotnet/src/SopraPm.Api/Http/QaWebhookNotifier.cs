@@ -50,8 +50,12 @@ public sealed class QaWebhookNotifier
         Send(payload, f.Id);
     }
 
-    /// <summary>Progres selain retest OK: Confirm, In progress, Done, dibuka kembali, dan seterusnya.</summary>
-    public void NotifyStatusChanged(QaFindingRow f, long telegramId, string status, string? checkStatus)
+    /// <summary>
+    /// Progres selain retest OK: Confirm, In progress, Done, dibuka kembali, dan seterusnya.
+    /// note berisi alasan bila laporan ditutup tim karena bukan bug; selain itu null.
+    /// </summary>
+    public void NotifyStatusChanged(QaFindingRow f, long telegramId, string status,
+        string? checkStatus, string? note = null)
     {
         if (string.IsNullOrWhiteSpace(_url)) return;
 
@@ -65,6 +69,7 @@ public sealed class QaWebhookNotifier
             title = f.Title,
             status,
             check_status = checkStatus,
+            note,
         }, f.Id);
     }
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PaperPlaneRight } from "@phosphor-icons/react";
+import ChatBody, { AttachButton } from "@/components/chat/ChatBody";
+import { ACCEPT } from "@/components/external/uploadFiles";
 
 const KIND = {
   "Question from team": "Question",
@@ -21,6 +23,7 @@ const splitTime = (time = "") => {
  * onAsk(finding, text) resolves true once sent; omit it for a read-only thread.
  * viewer="reporter" flips the sides for the reporter's own portal: their messages
  * ("You") on the right, the team's on the left.
+ * loadFile(id) shows "📎 name (#id)" lines as thumbnails; onAttach(files) adds the 📎 button.
  */
 export default function ChatThread({
   messages,
@@ -29,6 +32,8 @@ export default function ChatThread({
   viewer = "team",
   placeholder = "Ask the reporter… (Enter to send, Shift+Enter for a new line)",
   ariaLabel = "Question for the reporter",
+  loadFile,
+  onAttach,
 }) {
   const asReporter = viewer === "reporter";
   const [text, setText] = useState("");
@@ -98,9 +103,7 @@ export default function ChatThread({
                   <div className="text-[11px] font-semibold text-slate-600">
                     {who} · {KIND[m.heading] || m.heading}
                   </div>
-                  <div className="whitespace-pre-wrap break-words text-sm text-slate-900">
-                    {m.body}
-                  </div>
+                  <ChatBody text={m.body} loadFile={loadFile} />
                   <div className="mt-0.5 text-right text-[10px] tabular-nums text-slate-500">
                     {clock}
                   </div>
@@ -113,6 +116,13 @@ export default function ChatThread({
 
       {onAsk && (
         <div className="mt-3 flex items-end gap-2">
+          {onAttach && (
+            <AttachButton
+              onAttach={onAttach}
+              accept={ACCEPT}
+              className="h-11 w-11 rounded-full"
+            />
+          )}
           <textarea
             rows={2}
             maxLength={1000}

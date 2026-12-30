@@ -43,6 +43,7 @@ builder.Services.AddSingleton<AuthService>();
 
 // tambahan
 builder.Services.AddHttpClient<QaWebhookNotifier>(c => c.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient<WeeklyWebhookNotifier>(c => c.Timeout = TimeSpan.FromSeconds(5));
 
 builder.Services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
 {
@@ -127,6 +128,7 @@ app.MapAuthEndpoints();
 app.MapExternalAuthEndpoints();
 app.MapExternalQaEndpoints();
 app.MapBotEndpoints();
+app.MapBotPresentationEndpoints();
 
 // Every other /api/* route requires a valid bearer token.
 var api = app.MapGroup("/api");

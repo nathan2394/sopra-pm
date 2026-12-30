@@ -30,6 +30,7 @@ import TablePager, { usePagination } from "@/components/TablePager";
 import PortalMobile from "@/components/external/PortalMobile";
 import PortalFindingDrawer from "@/components/external/PortalFindingDrawer";
 import PortalReportDrawer from "@/components/external/PortalReportDrawer";
+import ReporterChat from "@/components/external/ReporterChat";
 import StatusBadge, {
   formatDate,
   KategoriText,
@@ -56,6 +57,10 @@ const matchesStatus = (finding, status) =>
   (status === IN_PROGRESS
     ? IN_PROGRESS_STATUSES.includes(finding.status)
     : finding.status === status);
+
+// Yang perlu aksi pelapor di atas, yang sudah selesai di bawah.
+const STATUS_RANK = { "Ready to retest": 0, Closed: 2 };
+const rankOf = (finding) => STATUS_RANK[finding.status] ?? 1;
 
 const initialsOf = (name = "") =>
   name
@@ -89,6 +94,8 @@ export default function ExternalPortal() {
   const [error, setError] = useState("");
   const [reporting, setReporting] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
   const signedIn = !!getExternalToken();
   const isMobile = useIsMobile();
 
@@ -125,11 +132,15 @@ export default function ExternalPortal() {
           setProjects(projectList);
         })
         .catch(() => {});
-    const timer = setInterval(refresh, 60000);
+    // Tiap 20 detik selama tab terlihat, supaya pesan chat cepat masuk.
+    const tick = () => document.visibilityState === "visible" && refresh();
+    const timer = setInterval(tick, 20000);
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [signedIn]);
 
@@ -158,12 +169,15 @@ export default function ExternalPortal() {
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return (segment === "mine" ? mine : scoped).filter(
-      (f) =>
-        (!query ||
-          `${f.title} ${f.bug_ref || ""}`.toLowerCase().includes(query)) &&
-        matchesStatus(f, status),
-    );
+    return (segment === "mine" ? mine : scoped)
+      .filter(
+        (f) =>
+          (!query ||
+            `${f.title} ${f.bug_ref || ""}`.toLowerCase().includes(query)) &&
+          matchesStatus(f, status),
+      )
+      // Sort stabil: urutan server (terbaru di atas) tetap di dalam tiap kelompok.
+      .sort((a, b) => rankOf(a) - rankOf(b));
   }, [scoped, mine, segment, search, status]);
 
   const pager = usePagination(
@@ -210,13 +224,27 @@ export default function ExternalPortal() {
     };
   };
 
+  // Lingkungan dipilih pelapor di form; tab yang dibuka tidak menentukannya.
+  const canReport = !!(project?.uat_active || project?.production_active);
+
   const drawers = (
     <>
+      {/* Chat disembunyikan selama drawer terbuka supaya tidak bertumpuk. */}
+      <ReporterChat
+        me={me}
+        findings={allMine}
+        onSaved={load}
+        onOpen={setOpenId}
+        mobile={isMobile}
+        open={chatOpen}
+        onOpenChange={setChatOpen}
+        onUnreadChange={setChatUnread}
+        hidden={reporting || !!openId}
+      />
       {reporting && project && (
         <PortalReportDrawer
           project={project}
           findings={findings}
-          initialEnvironment={environment}
           onClose={() => setReporting(false)}
           onCreated={(finding) => {
             setReporting(false);
@@ -311,8 +339,10 @@ export default function ExternalPortal() {
           onClear={clearFilters}
           onOpen={setOpenId}
           onReport={() => setReporting(true)}
-          canReport={!(environment === "Testing" && !project?.uat_active)}
+          canReport={canReport}
           notifications={notifications}
+          chatUnread={chatUnread}
+          onChat={() => setChatOpen(true)}
           onSignOut={signOut}
         />
         {drawers}
@@ -324,11 +354,9 @@ export default function ExternalPortal() {
     <Button
       className="bg-blue-600 hover:bg-blue-700"
       onClick={() => setReporting(true)}
-      disabled={environment === "Testing" && !project?.uat_active}
+      disabled={!canReport}
       title={
-        environment === "Testing" && !project?.uat_active
-          ? "UAT is not active for this project"
-          : undefined
+        canReport ? undefined : "No active UAT or Production period yet"
       }
       data-testid="portal-report"
     >
@@ -508,7 +536,7 @@ export default function ExternalPortal() {
             </section>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex w-full rounded-lg bg-slate-100 p-1 sm:w-auto">
+              {/* <div className="flex w-full rounded-lg bg-slate-100 p-1 sm:w-auto">
                 {[
                   ["mine", "My reports", mine.length],
                   ["all", "All findings", scoped.length],
@@ -527,7 +555,7 @@ export default function ExternalPortal() {
                     {label} ({count})
                   </button>
                 ))}
-              </div>
+              </div> */}
               <div className="relative w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
                 <MagnifyingGlass
                   size={16}

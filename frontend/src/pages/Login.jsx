@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { useNavigate, useLocation, Navigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Spinner } from "@phosphor-icons/react";
-import NexoraLogo from "@/components/NexoraLogo";
+import { Eye, EyeSlash, SignIn, Spinner } from "@phosphor-icons/react";
+import NexoraLogo, { APP_VERSION } from "@/components/NexoraLogo";
+import loginBg from "@/assets/login-bg.jpg";
 import {
   clearExternalToken,
   externalLogin,
@@ -21,6 +22,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   if (getExternalToken()) return <Navigate to="/portal" replace />;
 
@@ -62,52 +64,45 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
-      <section className="relative flex min-h-56 items-center overflow-hidden bg-gradient-to-br from-blue-700 via-blue-600 to-blue-800 px-7 py-10 text-white lg:min-h-screen lg:w-1/2 lg:px-16">
-        <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full border border-white/15" />
-        <div className="absolute -bottom-28 -left-16 h-80 w-80 rounded-full bg-white/5" />
-        <div className="relative z-10 max-w-lg">
-          <NexoraLogo inverse />
-          <h1 className="mt-8 hidden text-4xl font-bold leading-tight tracking-tight lg:block">
+    <div className="flex min-h-screen bg-white">
+      {/* Kiri: foto dengan lapisan biru. Disembunyikan di HP. */}
+      <section
+        className="relative hidden w-1/2 overflow-hidden bg-cover bg-center lg:block"
+        style={{ backgroundImage: `url(${loginBg})` }}
+      >
+        <div className="absolute inset-0 bg-blue-600/80" />
+        <div className="relative z-10 flex h-full flex-col justify-center px-14 text-white">
+          <h1 className="max-w-lg text-4xl font-bold leading-tight tracking-tight">
             One clear view of delivery, ownership, and progress.
           </h1>
-          <p className="mt-4 hidden max-w-md text-sm leading-6 text-blue-100 lg:block">
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/90">
             Plan every sprint, coordinate daily work, and keep management
             reporting connected to the work underneath it.
           </p>
-          <div className="mt-8 hidden grid-cols-3 gap-3 lg:grid">
-            {["Plan", "Deliver", "Report"].map((item) => (
-              <div
-                key={item}
-                className="rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-medium backdrop-blur-sm"
-              >
-                {item}
-              </div>
-            ))}
-          </div>
         </div>
+        <p className="absolute bottom-6 left-14 z-10 text-sm text-white/90">
+          Powered by SOPRA · Copyright {new Date().getFullYear()}
+        </p>
       </section>
 
-      <section className="flex flex-1 items-center justify-center px-4 py-10 lg:py-16">
-        <div className="w-full max-w-sm">
-          <div className="mb-6">
-            <div className="text-2xl font-bold tracking-tight text-slate-900">
-              Sign in
-            </div>
-            <p className="mt-1 text-sm text-slate-500">
-              Use your Nexora Devops account to continue.
-            </p>
-          </div>
+      {/* Kanan: form */}
+      <section className="flex flex-1 items-center justify-center px-6 py-10">
+        <div className="w-full max-w-md">
+          <NexoraLogo version={false} className="flex flex-col items-center" />
+          <h2 className="mt-10 text-center text-2xl font-bold text-slate-900">
+            Sign in to Nexora Devops
+          </h2>
+          <p className="mt-2 text-center text-sm text-slate-500">
+            Sign in to access your data
+          </p>
+
           <form
             onSubmit={handleSubmit}
-            className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+            className="mt-10 space-y-5"
             data-testid="login-form"
           >
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="email"
-                className="text-xs font-mono uppercase tracking-widest text-slate-500"
-              >
+            <div className="space-y-2">
+              <Label htmlFor="email" className="font-semibold text-slate-900">
                 Email
               </Label>
               <Input
@@ -117,34 +112,44 @@ export default function Login() {
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@sopra.com"
-                className="rounded-lg"
+                placeholder="Enter your email"
+                className="h-11 rounded-md bg-slate-50"
                 data-testid="login-email"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label
                 htmlFor="password"
-                className="text-xs font-mono uppercase tracking-widest text-slate-500"
+                className="font-semibold text-slate-900"
               >
                 Password
               </Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="rounded-lg"
-                data-testid="login-password"
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="h-11 rounded-md bg-slate-50 pr-11"
+                  data-testid="login-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate-500 hover:text-slate-700"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
 
             {error && (
               <div
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600"
+                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600"
                 data-testid="login-error"
               >
                 {error}
@@ -154,30 +159,25 @@ export default function Login() {
             <Button
               type="submit"
               disabled={submitting}
-              className="h-11 w-full rounded-lg bg-blue-600 hover:bg-blue-700"
+              className="h-11 w-full rounded-md bg-blue-600 hover:bg-blue-700"
               data-testid="login-submit"
             >
               {submitting ? (
                 <>
-                  <Spinner size={16} className="animate-spin mr-2" />
+                  <Spinner size={16} className="mr-2 animate-spin" />
                   Signing in…
                 </>
               ) : (
-                "Sign in"
+                <>
+                  <SignIn size={16} className="mr-2" />
+                  Login
+                </>
               )}
             </Button>
           </form>
 
-          {/* <p className="mt-6 text-center text-xs text-slate-500">
-            Pelapor eksternal?{" "}
-            <Link to="/register" className="text-blue-600 hover:underline">
-              Daftar di sini
-            </Link>
-          </p> */}
-
-          <p className="mt-2 text-center text-xs text-slate-400">
-            Accounts are provisioned by an admin. Contact your PM lead if you
-            don't have credentials.
+          <p className="mt-8 text-center text-sm text-slate-500">
+            Version {APP_VERSION}
           </p>
         </div>
       </section>

@@ -297,6 +297,8 @@ public sealed class PresentationCommentRow
 public sealed class PresentationReachability
 {
     public int Id { get; init; }
+    public string? Title { get; init; }
+    public string? ProjectName { get; init; }
     public int? PresenterId { get; init; }
     public string? PresenterName { get; init; }
     public long? PresenterTelegramId { get; init; }
@@ -309,6 +311,7 @@ public sealed class PresentationQaRow
     public int PresentationId { get; init; }
     public string Question { get; init; } = "";
     public string? Answer { get; init; }
+    public string? AnsweredBy { get; init; }
     public int SortOrder { get; init; }
     public DateTime? CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }

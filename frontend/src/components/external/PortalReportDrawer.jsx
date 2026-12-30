@@ -23,11 +23,73 @@ import {
 import { envLabel, QA_KATEGORI_LABEL } from "@/lib/constants";
 import { createExternalFinding } from "@/lib/externalApi";
 
+// Pilihan lingkungan saat UAT dan Production sama-sama aktif.
+const ENV_CHOICES = [
+  { value: "Testing", label: "UAT", hint: "Test version" },
+  {
+    value: "Production",
+    label: "Production",
+    hint: "Live app used for daily work",
+  },
+];
+const ENV_REQUIRED = "Choose where you found it.";
+
+/** Dua kartu radio; tanpa pilihan awal supaya pelapor memilih sendiri. */
+function EnvironmentChoice({ value, onChange, invalid }) {
+  return (
+    <div className="space-y-1.5">
+      <Label id="env-label">
+        Where did you find this? <span className="text-red-600">*</span>
+      </Label>
+      <div
+        role="radiogroup"
+        aria-labelledby="env-label"
+        className="grid grid-cols-2 gap-2"
+      >
+        {ENV_CHOICES.map((c) => {
+          const on = value === c.value;
+          return (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(c.value)}
+              data-testid={`portal-env-${c.label.toLowerCase()}`}
+              className={`flex items-start gap-2 rounded-lg border p-3 text-left ${
+                on
+                  ? "border-blue-600 bg-blue-50"
+                  : invalid
+                    ? "border-red-300 bg-white"
+                    : "border-slate-200 bg-white hover:border-slate-300"
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                  on ? "border-blue-600" : "border-slate-300"
+                }`}
+              >
+                {on && <span className="h-2 w-2 rounded-full bg-blue-600" />}
+              </span>
+              <span>
+                <span className="block text-sm font-semibold text-slate-900">
+                  {c.label}
+                </span>
+                <span className="block text-xs text-slate-500">{c.hint}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const fieldCls =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm";
 
 // Sama dengan kategori yang diterima API eksternal.
-const CATEGORIES = ["Fatal", "Mayor", "Minor"];
+const CATEGORIES = ["Fatal", "Mayor", "Minor", "Kosmetik", "Usulan", "Data"];
 
 // Kata umum yang membuat judul tidak terkait terlihat mirip.
 const COMMON_WORDS = ["menu", "page", "halaman", "the", "and", "dan", "yang"];
@@ -60,15 +122,16 @@ function findSimilar(findings, projectId, title) {
 export default function PortalReportDrawer({
   project,
   findings,
-  initialEnvironment,
   onClose,
   onCreated,
 }) {
-  // Mengikuti tab yang dibuka; di tab All, UAT didahulukan kalau aktif.
-  const environment =
-    project.uat_active && initialEnvironment !== "Production"
-      ? "Testing"
-      : "Production";
+  // Bila UAT dan Production sama-sama aktif, pelapor wajib memilih sendiri
+  // (tanpa pilihan awal). Bila hanya satu yang aktif, itulah yang dipakai.
+  const both = !!project.uat_active && !!project.production_active;
+  const [environment, setEnvironment] = useState(
+    both ? null : project.uat_active ? "Testing" : "Production",
+  );
+  const [envMissing, setEnvMissing] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -106,6 +169,11 @@ export default function PortalReportDrawer({
   const submit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!environment) {
+      setEnvMissing(true);
+      setError(ENV_REQUIRED);
+      return;
+    }
     if (!form.title.trim() || !form.description.trim()) {
       setError("Menu and Finding log are required.");
       return;
@@ -118,7 +186,9 @@ export default function PortalReportDrawer({
         environment,
       });
       const failed = await uploadFiles(finding.id, files);
-      toast.success(`${finding.bug_ref} reported`);
+      toast.success(
+        `${finding.bug_ref} reported to ${envLabel(finding.environment || environment)}`,
+      );
       if (failed.length)
         toast.warning(
           `${failed.length} of ${files.length} attachments failed. Open the report to add them again.`,
@@ -130,7 +200,9 @@ export default function PortalReportDrawer({
       onCreated(finding);
     } catch (err) {
       const detail = err?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Could not send the report.");
+      setError(
+        typeof detail === "string" ? detail : "Could not send the report.",
+      );
       setSaving(false);
     }
   };
@@ -150,7 +222,8 @@ export default function PortalReportDrawer({
             Add finding
           </SheetTitle>
           <SheetDescription className="text-xs text-slate-500">
-            {project.name} · {envLabel(environment)}
+            {project.name}
+            {!both && ` · Reporting to ${envLabel(environment)}`}
           </SheetDescription>
         </SheetHeader>
         <form
@@ -158,6 +231,17 @@ export default function PortalReportDrawer({
           onSubmit={submit}
           className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4"
         >
+          {both && (
+            <EnvironmentChoice
+              value={environment}
+              onChange={(value) => {
+                setEnvironment(value);
+                setEnvMissing(false);
+                if (error === ENV_REQUIRED) setError("");
+              }}
+              invalid={envMissing}
+            />
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="title">Menu</Label>
             <Input

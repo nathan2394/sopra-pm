@@ -11,6 +11,8 @@ import {
 const seenKey = (userId) => `sopra_ext_seen_${userId}`;
 const historyKey = (userId) => `sopra_ext_notif_${userId}`;
 const MAX_ITEMS = 30;
+// Pertanyaan tim sekarang masuk ke chat; notifikasi lama berteks ini disaring.
+const OLD_QUESTION_TEXT = "New question from the team";
 
 const readStored = (key, fallback) => {
   try {
@@ -20,7 +22,7 @@ const readStored = (key, fallback) => {
   }
 };
 
-/** Riwayat perubahan pada temuan milik sendiri, terbaru di atas. */
+/** Riwayat perubahan status temuan milik sendiri, terbaru di atas. */
 export function useNotifications(userId, mine, openId) {
   const [items, setItems] = useState([]);
 
@@ -37,10 +39,8 @@ export function useNotifications(userId, mine, openId) {
       // Temuan yang baru dikenal: statusnya dianggap sudah dilihat,
       // tetapi pertanyaan tim tetap menjadi notifikasi.
       const last = seen[f.id] || { status: f.status, questions: 0 };
-      let text = "";
-      if (questions > last.questions) text = "New question from the team";
-      else if (f.status !== last.status)
-        text = `Status changed to ${f.status}`;
+      const text =
+        f.status !== last.status ? `Status changed to ${f.status}` : "";
       if (text)
         added.push({
           key: `${f.id}-${now}`,
@@ -55,6 +55,7 @@ export function useNotifications(userId, mine, openId) {
     });
 
     const next = [...added, ...readStored(historyKey(userId), [])]
+      .filter((n) => n.text !== OLD_QUESTION_TEXT)
       .slice(0, MAX_ITEMS)
       // Membuka laporannya berarti notifikasinya sudah dibaca.
       .map((n) => (n.findingId === openId ? { ...n, read: true } : n));

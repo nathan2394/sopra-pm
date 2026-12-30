@@ -217,13 +217,24 @@ public static class QaFindingEndpoints
                     await ProjectAccess.RequireRetestAsync(db, actor, projectId);
                 else
                 {
-                    // Laporan pelapor: tim hanya boleh menutup kalau pelapor tidak menjawab.
-                    await ProjectAccess.RequireProjectManagerAsync(db, actor);
                     var current = await db.FetchOneAsync<string>(
                         $"SELECT {ExternalQaEndpoints.StatusSql} FROM dbo.QaFindings f WHERE f.Id=@p0",
                         SqlParams.Positional(findingId));
-                    if (body["retest_status"]?.GetValue<string>() != "OK" || current != "Ready to retest")
+                    var requested = body["retest_status"]?.GetValue<string>();
+                    if (requested is "OK" or "Diluar Lingkup")
+                    {
+                        // Tim menutup laporan pelapor: OK = sudah dibereskan (mis. data diperbarui QA),
+                        // Diluar Lingkup = bukan bug. Tester proyek boleh, kapan saja selama belum ditutup.
+                        // Jalur lama PM "pelapor tidak menjawab" (OK saat Ready to retest) ikut tercakup.
+                        await ProjectAccess.RequireTesterAsync(db, actor, projectId);
+                        if (current == "Closed")
+                            throw ApiException.BadRequest("Laporan ini sudah ditutup.");
+                    }
+                    else
+                    {
+                        // NOK, Blm Retest, Confirm tetap milik pelapor.
                         throw ApiException.Forbidden("Laporan ini menunggu keputusan pelapor.");
+                    }
                 }
             }
             if (body.Any(f => f.Key is not ("check_status" or "check_note" or "retest_status" or "retest_note")))
@@ -435,6 +446,21 @@ public static class QaFindingEndpoints
                         $"Finding log sudah mencapai batas {ExternalQaEndpoints.MaxDescriptionLength} karakter.");
             }
 
+            // Ditutup tim: alasan ikut dicatat supaya pelapor bisa membacanya.
+            var closedByTeam = existing.ReportedByRole == "Eksternal"
+                && (retestStatus is "OK" or "Diluar Lingkup");
+            string? closeNote = null;
+            if (closedByTeam && !string.IsNullOrEmpty(reason))
+            {
+                closeNote = ExternalQaEndpoints.LogNote(
+                    reason, "Alasan ditutup",
+                    retestStatus == "OK" ? "Fixed by team" : "Closed by team",
+                    ExternalQaEndpoints.SenderLabel(actor.Role));
+                if (newDescription.Length + closeNote.Length > ExternalQaEndpoints.MaxDescriptionLength)
+                    throw ApiException.BadRequest(
+                        $"Finding log sudah mencapai batas {ExternalQaEndpoints.MaxDescriptionLength} karakter.");
+            }
+
             if (fields.Count > 0)
             {
                 values.Add(findingId);
@@ -454,10 +480,11 @@ public static class QaFindingEndpoints
                         : ApiException.NotFound("QA finding not found");
             }
             // Terpisah supaya tanggal temuan (FoundAt) tidak ikut berubah.
-            if (rejectNote is not null)
+            var appendNote = rejectNote ?? closeNote;
+            if (appendNote is not null)
                 await db.ExecuteAsync(
                     "UPDATE dbo.QaFindings SET [Description]=ISNULL([Description], N'') + @p1 WHERE Id=@p0",
-                    SqlParams.Positional(findingId, rejectNote));
+                    SqlParams.Positional(findingId, appendNote));
 
             var updated = await FetchFindingAsync(db, findingId);
             // Retest OK pada temuan pelapor eksternal yang sudah tertaut Telegram.
@@ -484,7 +511,8 @@ public static class QaFindingEndpoints
                     && !(progressBefore.Status == "Closed" && after.Status == "Closed")
                     && (after.Status != progressBefore.Status
                         || after.CheckStatus != progressBefore.CheckStatus))
-                    notifier.NotifyStatusChanged(updated, reporterId, after.Status, after.CheckStatus);
+                    notifier.NotifyStatusChanged(updated, reporterId, after.Status, after.CheckStatus,
+                        closedByTeam && !string.IsNullOrEmpty(reason) ? reason : null);
             }
             return updated.ToDto();
         });

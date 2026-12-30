@@ -12,6 +12,7 @@ import {
 } from "@/lib/constants";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
+import NotificationButton from "@/components/mobile/NotificationButton";
 import { ticketNote, ticketStatus } from "@/components/mobile/ticketUi";
 import { isUnseen, seenRecord } from "@/components/mobile/ticketSeen";
 
@@ -81,9 +82,12 @@ export default function MobileTickets() {
   return (
     <div className="pb-6" data-testid="mobile-tickets">
       <header className="bg-white px-4 pb-3 pt-6">
-        <h1 className="text-xl font-bold text-slate-900">
-          {isDev || canTest ? "Findings" : "My findings"}
-        </h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-bold text-slate-900">
+            {isDev || canTest ? "Findings" : "My findings"}
+          </h1>
+          <NotificationButton />
+        </div>
         <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
           {FILTERS.map(([key, label]) => (
             <button
@@ -174,16 +178,16 @@ export default function MobileTickets() {
               {status.key === "ready" &&
                 canRetest &&
                 f.reported_by_role !== "Eksternal" && (
-                <Button
-                  className="mt-3 w-full"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/m/tiket/${f.id}`);
-                  }}
-                >
-                  Retest now
-                </Button>
-              )}
+                  <Button
+                    className="mt-3 w-full"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/m/tiket/${f.id}`);
+                    }}
+                  >
+                    Retest now
+                  </Button>
+                )}
             </div>
           ))
         )}

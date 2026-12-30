@@ -2,13 +2,47 @@ import { useState } from "react";
 
 // Blok yang ditambahkan server di akhir Finding log (ExternalQaEndpoints.LogNote).
 const LOG_BLOCK =
-  /\n\n\[(Question from team|Additional info|Rejected) - ([^\]]*?) WIB(?: · ([^\]]*))?\]\n/;
+  /\n\n\[(Question from team|Additional info|Rejected|Fixed by team|Closed by team) - ([^\]]*?) WIB(?: · ([^\]]*))?\]\n/;
 
 const BLOCK_KIND = {
   "Question from team": ["Question", "bg-blue-50"],
   "Additional info": ["Additional info", "bg-slate-50"],
   Rejected: ["Rejected", "bg-red-50"],
+  "Fixed by team": ["Closed · fixed", "bg-emerald-50"],
+  "Closed by team": ["Closed · not a bug", "bg-slate-50"],
 };
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+// "28 Dec 2026 10:42" (WIB, dari LogNote) -> Date. null bila bentuknya lain.
+export function wibTime(text = "") {
+  const m = text.match(/^(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2}):(\d{2})$/);
+  const month = m ? MONTHS.indexOf(m[2]) : -1;
+  if (month < 0) return null;
+  return new Date(Date.UTC(+m[3], month, +m[1], +m[4] - 7, +m[5]));
+}
+
+/** Balasan pelapor terakhir di Finding log: { at, body }, atau null. */
+export function lastReplyAt(text) {
+  const reply = splitLog(text)
+    .messages.filter((m) => m.heading === "Additional info")
+    .pop();
+  const at = reply ? wibTime(reply.time) : null;
+  return at ? { at, body: (reply.body || "").trim() } : null;
+}
 
 const VISIBLE = 2;
 

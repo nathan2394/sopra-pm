@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { fetchQaFindings } from "@/lib/api";
 import { unreadCount } from "@/components/mobile/ticketSeen";
-import { Bell, House, Plus, Ticket, User } from "@phosphor-icons/react";
+import { ChatCircle, House, Plus, Ticket, User } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/AuthContext";
 import { qaCanDev, qaCanTest } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
+import TeamChat from "@/components/chat/TeamChat";
 import {
   Sheet,
   SheetContent,
@@ -25,6 +26,11 @@ export default function MobileShell() {
   const isDev = qaCanDev(user?.role);
   const location = useLocation();
   const [unread, setUnread] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
+  const canChat = isDev || canReport;
+  // Dibaca NotificationButton di header halaman lewat useOutletContext.
+  const outletContext = useMemo(() => ({ unread }), [unread]);
 
   // Count tickets with something new for this person. Re-checked on every page
   // change and when the app comes back to the foreground; a failed fetch just
@@ -35,7 +41,8 @@ export default function MobileShell() {
     const check = () =>
       fetchQaFindings()
         .then((rows) => {
-          if (live) setUnread(unreadCount(rows, isDev, user.id));
+          // Lonceng hanya progres; balasan pelapor dihitung di Messages.
+          if (live) setUnread(unreadCount(rows, isDev, user.id, false));
         })
         .catch(() => {});
     check();
@@ -52,7 +59,7 @@ export default function MobileShell() {
       data-testid="mobile-shell"
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <Outlet />
+        <Outlet context={outletContext} />
       </div>
 
       <nav className="flex items-end border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
@@ -95,25 +102,32 @@ export default function MobileShell() {
           <div className="flex-1" />
         )}
 
-        <NavLink
-          to="/m/notifikasi"
-          className={({ isActive }) =>
-            `${tab} ${isActive ? "text-blue-600" : "text-slate-400"}`
-          }
-        >
-          <span className="relative">
-            <Bell size={22} weight="bold" />
-            {unread > 0 && (
-              <span
-                data-testid="mobile-unread-badge"
-                className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
-              >
-                {unread > 9 ? "9+" : unread}
-              </span>
-            )}
-          </span>
-          Notifications
-        </NavLink>
+        {canChat ? (
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            aria-label={
+              chatUnread ? `Messages, ${chatUnread} unread` : "Messages"
+            }
+            className={`${tab} text-slate-400`}
+            data-testid="mobile-chat"
+          >
+            <span className="relative">
+              <ChatCircle size={22} weight="bold" />
+              {chatUnread > 0 && (
+                <span
+                  data-testid="mobile-chat-unread"
+                  className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
+                >
+                  {chatUnread > 9 ? "9+" : chatUnread}
+                </span>
+              )}
+            </span>
+            Messages
+          </button>
+        ) : (
+          <div className="flex-1" />
+        )}
 
         <button
           type="button"
@@ -124,6 +138,13 @@ export default function MobileShell() {
           Account
         </button>
       </nav>
+
+      <TeamChat
+        mobile
+        open={chatOpen}
+        onOpenChange={setChatOpen}
+        onUnreadChange={setChatUnread}
+      />
 
       <Sheet open={accountOpen} onOpenChange={setAccountOpen}>
         <SheetContent side="bottom" className="rounded-t-2xl">

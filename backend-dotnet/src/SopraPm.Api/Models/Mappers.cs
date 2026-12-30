@@ -267,6 +267,7 @@ public static class Mappers
         PresentationId = r.PresentationId,
         Question = r.Question,
         Answer = r.Answer,
+        AnsweredBy = r.AnsweredBy,
         SortOrder = r.SortOrder,
         CreatedAt = Iso(r.CreatedAt),
         UpdatedAt = Iso(r.UpdatedAt),

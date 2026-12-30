@@ -1,9 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { taskStatus } from "@/lib/constants";
+import { groupByItem } from "@/lib/insights";
 import WeeklyRecordings from "@/components/WeeklyRecordings";
 
 // Stable identity: a fresh [] each render would re-run effects keyed on it.
 const NO_PRESENTATIONS = [];
+
+// "Tasks by Project" and the list beside it. Off because the Weekly Presenter
+// panel lists the same tasks; set to true to bring both back.
+const SHOW_PROJECT_CHARTS = false;
 
 /**
  * The weekly management report, shared by the signed-in page (/weekly) and the
@@ -71,12 +76,13 @@ export default function WeeklyReportView({
   error,
   onPrev,
   onNext,
+  onGoToWeek,
   // How this view reads and writes owner comments. The signed-in page passes a
   // create function; the public link passes only a reader, so the composer
   // renders locked instead of posting into a route that would reject it.
   comments,
-  // Reads the Q&A filed with a recording. Read-only on both pages: it is
-  // written on the Weekly Presenter page.
+  // { list, answer? } — the Q&A filed with a recording. The public link has no
+  // answer function.
   qa,
 }) {
   // Which project's recordings the Weekly Presenter panel is showing. Lives
@@ -279,29 +285,7 @@ export default function WeeklyReportView({
 
   // Drill-down reads backlog item first, then the tasks beneath it — the same
   // shape the board uses, so a reader can map a number back to a deliverable.
-  const drillGroups = useMemo(() => {
-    if (!drill) return [];
-    const map = new Map();
-    drill.tasks.forEach((t) => {
-      if (!map.has(t.backlog_item_id)) {
-        map.set(t.backlog_item_id, {
-          id: t.backlog_item_id,
-          wbRef: t.item_wb_ref,
-          title: t.item_title,
-          status: t.item_status,
-          projectName: t.project_name,
-          tasks: [],
-        });
-      }
-      map.get(t.backlog_item_id).tasks.push(t);
-    });
-    return [...map.values()]
-      .map((g) => ({
-        ...g,
-        done: g.tasks.filter((t) => taskStatus(t.status) === "Complete").length,
-      }))
-      .sort((a, b) => b.tasks.length - a.tasks.length);
-  }, [drill]);
+  const drillGroups = useMemo(() => (drill ? groupByItem(drill.tasks) : []), [drill]);
 
   if (error) {
     return (
@@ -452,8 +436,10 @@ export default function WeeklyReportView({
             to={to}
             comments={comments}
             qa={qa}
+            tasks={tasks}
             projectFilter={recordingProject}
             onProjectFilter={setRecordingProject}
+            onGoToWeek={onGoToWeek}
           />
 
           {/* 2+3. What needs a decision, and what landed — one row */}
@@ -582,6 +568,7 @@ export default function WeeklyReportView({
           </div>
 
           {/* 4. Composition — the summary proper. Detail only on click. */}
+          {SHOW_PROJECT_CHARTS && (
           <section
             className="grid grid-cols-1 lg:grid-cols-2 gap-4"
             data-testid="report-charts"
@@ -741,6 +728,7 @@ export default function WeeklyReportView({
               </section>
             )}
           </section>
+          )}
 
           <footer className="text-center text-xs text-slate-400 pb-4">
             Nexora Devops · generated {longDate(iso(new Date()))}

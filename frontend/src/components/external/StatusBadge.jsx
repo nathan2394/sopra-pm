@@ -15,6 +15,7 @@ export const STATUSES = Object.keys(STATUS_TONE);
 const KATEGORI_TONE = {
   Fatal: "text-red-700",
   Mayor: "text-amber-700",
+  Minor: "text-blue-700",
 };
 
 export default function StatusBadge({ status }) {
@@ -35,7 +36,9 @@ export default function StatusBadge({ status }) {
 export function KategoriText({ kategori }) {
   if (!kategori) return <span className="text-slate-400">—</span>;
   return (
-    <span className={`font-medium ${KATEGORI_TONE[kategori] || "text-slate-600"}`}>
+    <span
+      className={`font-medium ${KATEGORI_TONE[kategori] || "text-slate-600"}`}
+    >
       {QA_KATEGORI_LABEL[kategori] || kategori}
     </span>
   );

@@ -1,5 +1,7 @@
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using SopraPm.Api.Auth;
 using SopraPm.Api.Data;
 using SopraPm.Api.Http;
 using SopraPm.Api.Models;
@@ -30,43 +32,18 @@ public static class PresentationQaEndpoints
             return await LoadAsync(db, id);
         });
 
-        api.MapPut("/presentations/{id:int}/qa", async (int id, PresentationQaReplace data, Db db) =>
+        api.MapPut("/presentations/{id:int}/qa", async (
+            int id, PresentationQaReplace data, HttpContext http, Db db) =>
         {
             await EnsurePresentationAsync(db, id);
-
-            // Blank rows are what an untouched "add another" line looks like;
-            // dropping them here keeps the CHECK constraint from turning a
-            // stray empty row into a failed save.
-            var rows = (data.Items ?? new List<PresentationQaItem>())
-                .Select(i => new
-                {
-                    Question = (i.Question ?? "").Trim(),
-                    Answer = string.IsNullOrWhiteSpace(i.Answer) ? null : i.Answer.Trim(),
-                })
-                .Where(i => i.Question.Length > 0)
-                .ToList();
-
-            foreach (var row in rows)
-                if (row.Question.Length > 500)
-                    throw ApiException.BadRequest("A question is limited to 500 characters");
+            var rows = Normalize(data.Items);
 
             // Replace wholesale, inside one transaction: a reader never sees
             // the list half-rewritten, and a failed insert leaves the previous
             // Q&A intact rather than wiping it.
             await db.TransactionAsync(async (conn, transaction) =>
             {
-                await conn.ExecuteAsync(
-                    "DELETE FROM dbo.PresentationQa WHERE PresentationId=@p0",
-                    SqlParams.Positional(id), transaction);
-
-                for (var i = 0; i < rows.Count; i++)
-                    await conn.ExecuteAsync(
-                        """
-                        INSERT INTO dbo.PresentationQa (PresentationId, Question, Answer, SortOrder)
-                        VALUES (@p0, @p1, @p2, @p3)
-                        """,
-                        SqlParams.Positional(id, rows[i].Question, rows[i].Answer, i), transaction);
-
+                await ReplaceAsync(conn, transaction, id, rows, http.CurrentUser().Name);
                 return 0;
             });
 
@@ -82,22 +59,43 @@ public static class PresentationQaEndpoints
         // Answering from the weekly dashboard, where a reader actually meets
         // the open question — the Weekly Presenter form is the other way in.
         api.MapPatch("/presentations/{id:int}/qa/{qaId:int}", async (
-            int id, int qaId, PresentationQaAnswer data, Db db) =>
+            int id, int qaId, PresentationQaAnswer data, HttpContext http, Db db,
+            WeeklyWebhookNotifier notifier) =>
         {
-            await EnsurePresentationAsync(db, id);
+            var presentation = await PresentationCommentEndpoints.EnsurePresentationAsync(db, id);
+            var before = (await LoadAsync(db, id)).FirstOrDefault(q => q.Id == qaId)
+                ?? throw ApiException.NotFound("That question is not on this recording");
 
             // Clearing an answer is legitimate — it puts the question back to
             // open — so an empty string means blank it, not "leave alone".
             var answer = string.IsNullOrWhiteSpace(data.Answer) ? null : data.Answer.Trim();
 
+            var user = http.CurrentUser();
             var affected = await db.ExecuteAsync(
                 """
                 UPDATE dbo.PresentationQa
-                   SET Answer=@p0, UpdatedAt=SYSUTCDATETIME()
-                 WHERE Id=@p1 AND PresentationId=@p2
+                   SET Answer=@p0, AnsweredBy=@p1, UpdatedAt=SYSUTCDATETIME()
+                 WHERE Id=@p2 AND PresentationId=@p3
                 """,
-                SqlParams.Positional(answer, qaId, id));
+                SqlParams.Positional(answer, AnsweredBy(before, answer, user.Name), qaId, id));
             if (affected == 0) throw ApiException.NotFound("That question is not on this recording");
+
+            // Only a new or changed answer is news to the presenter. Not awaited:
+            // saving must not wait on, or fail with, the webhook.
+            if (answer is not null && answer != before.Answer)
+                foreach (var telegramId in PresentationCommentEndpoints.Recipients(user.Id,
+                             (presentation.PresenterId, presentation.PresenterTelegramId), (null, null)))
+                    _ = notifier.SendAsync(new
+                    {
+                        @event = "weekly.qa_answered",
+                        telegram_id = telegramId,
+                        qa_id = qaId,
+                        project = presentation.ProjectName,
+                        video_title = presentation.Title,
+                        author_name = user.Name,
+                        body = answer,
+                        parent_body = before.Question,
+                    }, qaId);
 
             return await LoadAsync(db, id);
         });
@@ -106,8 +104,10 @@ public static class PresentationQaEndpoints
     }
 
     /// <summary>
-    /// The same list for the unauthenticated management link. Read only: the
-    /// public report shows the Q&amp;A but has no write path into it.
+    /// The same list for the unauthenticated management link. The reader is the
+    /// owner, who is not signed in, so they may answer a question here (shown to
+    /// the presenter as "Pak Bagio"); questions themselves are only written by the
+    /// presenter on the Weekly Presenter page.
     /// </summary>
     public static RouteGroupBuilder MapPublicPresentationQaEndpoints(this RouteGroupBuilder pub)
     {
@@ -122,6 +122,52 @@ public static class PresentationQaEndpoints
                 throw new ApiException(401, "This report link is not valid");
 
             await EnsurePresentationAsync(db, id);
+            return await LoadAsync(db, id);
+        });
+
+        pub.MapPatch("/presentations/{id:int}/qa/{qaId:int}", async (
+            int id, int qaId, PresentationQaAnswer data,
+            [FromQuery(Name = "k")] string? key,
+            IConfiguration cfg, Db db, WeeklyWebhookNotifier notifier) =>
+        {
+            var required = cfg["PUBLIC_REPORT_TOKEN"];
+            if (!string.IsNullOrWhiteSpace(required) && key != required)
+                throw new ApiException(401, "This report link is not valid");
+
+            var presentation = await PresentationCommentEndpoints.EnsurePresentationAsync(db, id);
+            var before = (await LoadAsync(db, id)).FirstOrDefault(q => q.Id == qaId)
+                ?? throw ApiException.NotFound("That question is not on this recording");
+
+            // An empty string reopens the question, as on the signed-in page.
+            var answer = string.IsNullOrWhiteSpace(data.Answer) ? null : data.Answer.Trim();
+            if (answer is { Length: > 2000 }) answer = answer[..2000];
+
+            var affected = await db.ExecuteAsync(
+                """
+                UPDATE dbo.PresentationQa
+                   SET Answer=@p0, AnsweredBy=@p1, UpdatedAt=SYSUTCDATETIME()
+                 WHERE Id=@p2 AND PresentationId=@p3
+                """,
+                SqlParams.Positional(answer, AnsweredBy(before, answer, PresentationCommentEndpoints.OwnerName), qaId, id));
+            if (affected == 0) throw ApiException.NotFound("That question is not on this recording");
+
+            // actorId 0 matches no team member, so the presenter is always told.
+            // Not awaited: saving must not wait on, or fail with, the webhook.
+            if (answer is not null && answer != before.Answer)
+                foreach (var telegramId in PresentationCommentEndpoints.Recipients(0,
+                             (presentation.PresenterId, presentation.PresenterTelegramId), (null, null)))
+                    _ = notifier.SendAsync(new
+                    {
+                        @event = "weekly.qa_answered",
+                        telegram_id = telegramId,
+                        qa_id = qaId,
+                        project = presentation.ProjectName,
+                        video_title = presentation.Title,
+                        author_name = PresentationCommentEndpoints.OwnerName,
+                        body = answer,
+                        parent_body = before.Question,
+                    }, qaId);
+
             return await LoadAsync(db, id);
         });
 
@@ -180,11 +226,75 @@ public static class PresentationQaEndpoints
     }
 
     private const string SelectSql = """
-        SELECT q.Id, q.PresentationId, q.Question, q.Answer, q.SortOrder, q.CreatedAt, q.UpdatedAt
+        SELECT q.Id, q.PresentationId, q.Question, q.Answer, q.AnsweredBy, q.SortOrder, q.CreatedAt, q.UpdatedAt
           FROM dbo.PresentationQa q
         """;
 
-    private static async Task<List<PresentationQaDto>> LoadAsync(Db db, int presentationId)
+    /// <summary>
+    /// Trimmed pairs in the order given. Blank questions are dropped: they are what
+    /// an untouched "add another" line looks like, and would fail the CHECK.
+    /// </summary>
+    internal static List<PresentationQaItem> Normalize(IEnumerable<PresentationQaItem?>? items)
+    {
+        var rows = (items ?? Enumerable.Empty<PresentationQaItem?>())
+            .Select(i => new PresentationQaItem
+            {
+                Question = (i?.Question ?? "").Trim(),
+                Answer = string.IsNullOrWhiteSpace(i?.Answer) ? null : i.Answer.Trim(),
+            })
+            .Where(i => i.Question!.Length > 0)
+            .ToList();
+
+        if (rows.Any(r => r.Question!.Length > 500))
+            throw ApiException.BadRequest("A question is limited to 500 characters");
+        return rows;
+    }
+
+    /// <summary>
+    /// The name to store with an answer. Saving the same words again does not
+    /// make them someone else's.
+    /// </summary>
+    private static string? AnsweredBy(PresentationQaDto before, string? answer, string name) =>
+        answer is null ? null
+        : answer == before.Answer ? before.AnsweredBy ?? name
+        : name;
+
+    /// <summary>
+    /// Swaps a recording's whole list, inside the caller's transaction. A pair
+    /// that did not change keeps who answered it; a new or changed answer is
+    /// <paramref name="answeredBy"/>'s, or nobody's when that is not known.
+    /// </summary>
+    internal static async Task ReplaceAsync(SqlConnection conn, SqlTransaction transaction,
+        int presentationId, List<PresentationQaItem> rows, string? answeredBy = null)
+    {
+        var stored = (await conn.QueryAsync<PresentationQaRow>(
+            SelectSql + " WHERE q.PresentationId=@p0",
+            SqlParams.Positional(presentationId), transaction)).ToList();
+
+        await conn.ExecuteAsync(
+            "DELETE FROM dbo.PresentationQa WHERE PresentationId=@p0",
+            SqlParams.Positional(presentationId), transaction);
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var same = stored.FirstOrDefault(s => s.Question == row.Question && s.Answer == row.Answer);
+            var name = row.Answer is null ? null : same is null ? answeredBy : same.AnsweredBy;
+            await conn.ExecuteAsync(
+                """
+                INSERT INTO dbo.PresentationQa (PresentationId, Question, Answer, AnsweredBy, SortOrder)
+                VALUES (@p0, @p1, @p2, @p3, @p4)
+                """,
+                SqlParams.Positional(presentationId, row.Question, row.Answer, name, i), transaction);
+        }
+    }
+
+    /// <summary>Whether the stored Q&amp;A already reads exactly like this list.</summary>
+    internal static bool Same(List<PresentationQaDto> stored, List<PresentationQaItem> rows) =>
+        stored.Select(s => (s.Question, s.Answer))
+            .SequenceEqual(rows.Select(r => (r.Question!, r.Answer)));
+
+    internal static async Task<List<PresentationQaDto>> LoadAsync(Db db, int presentationId)
     {
         var rows = await db.FetchAllAsync<PresentationQaRow>(
             SelectSql + " WHERE q.PresentationId=@p0 ORDER BY q.SortOrder, q.Id",

@@ -21,6 +21,7 @@ public static class ExternalQaEndpoints
         public string? Code { get; init; }
         public string Color { get; init; } = "";
         public bool UatActive { get; init; }
+        public bool ProductionActive { get; init; }
     }
 
     // Sengaja tanpa deskripsi, catatan, dan nama orang.
@@ -39,6 +40,8 @@ public static class ExternalQaEndpoints
         public bool IsMine { get; init; }
         // Jumlah pertanyaan tim di Finding log, hanya untuk temuan milik sendiri.
         public int QuestionCount { get; init; }
+        // Finding log (berisi pesan) untuk chat portal; null untuk temuan orang lain.
+        public string? Description { get; init; }
     }
 
     // Detail milik sendiri: tanpa nama dan catatan tim internal.
@@ -90,7 +93,7 @@ public static class ExternalQaEndpoints
         public int ProjectId { get; init; }
         public string ProjectName { get; init; } = "";
         public string Idea { get; init; } = "";
-        public int ImpactRating { get; init; }
+        public int? ImpactRating { get; init; }   // null hanya untuk ide lama
         public string Period { get; init; } = "";
         public DateTime CreatedAt { get; init; }
     }
@@ -134,6 +137,10 @@ public static class ExternalQaEndpoints
         "i.Id, i.ProjectId, p.Name AS ProjectName, i.IdeaText AS Idea, " +
         "CAST(i.ImpactRating AS INT) AS ImpactRating, i.Period, i.CreatedAt";
 
+    // Bobot impact dari tombol bot, tertinggi dulu. Sama dengan CHECK di migrasi 024.
+    // 10 Krusial, 8 Dongkrak Bisnis, 5 Percepat Kerja, 2 Nyaman Dipakai.
+    internal static readonly int[] ImpactWeights = { 10, 8, 5, 2 };
+
     // Sama dengan statusOf di frontend/src/lib/qaScore.js.
     internal const string StatusSql =
         """
@@ -166,7 +173,11 @@ public static class ExternalQaEndpoints
                        CAST(CASE WHEN EXISTS (
                            SELECT 1 FROM dbo.QaProjectPeriods q
                             WHERE q.ProjectId = p.Id AND q.[Environment]='Testing' AND q.[Status]='Active'
-                       ) THEN 1 ELSE 0 END AS BIT) AS UatActive
+                       ) THEN 1 ELSE 0 END AS BIT) AS UatActive,
+                       CAST(CASE WHEN EXISTS (
+                           SELECT 1 FROM dbo.QaProjectPeriods q
+                            WHERE q.ProjectId = p.Id AND q.[Environment]='Production' AND q.[Status]='Active'
+                       ) THEN 1 ELSE 0 END AS BIT) AS ProductionActive
                   FROM dbo.ProjectMembers pm
                   JOIN dbo.Projects p ON p.Id = pm.ProjectId
                  WHERE pm.ExternalUserId=@p0
@@ -220,7 +231,8 @@ public static class ExternalQaEndpoints
                            (DATALENGTH(ISNULL(f.[Description], N''))
                              - DATALENGTH(REPLACE(ISNULL(f.[Description], N''), N'[Question from team - ', N'')))
                            / DATALENGTH(N'[Question from team - ')
-                       ELSE 0 END AS QuestionCount
+                       ELSE 0 END AS QuestionCount,
+                       CASE WHEN f.ReportedByExternalId=@p0 THEN f.[Description] END AS [Description]
                   FROM dbo.QaFindings f
                   JOIN dbo.Projects p ON p.Id = f.ProjectId
                  WHERE {string.Join(" AND ", filters)}
@@ -438,7 +450,7 @@ public static class ExternalQaEndpoints
         });
 
        // Laporan dari eksternal selalu Production. Kategori boleh diisi AI
-        // (Fatal/Mayor/Minor); selain itu otomatis Minor.
+        // (Fatal/Mayor/Minor/Kosmetik/Usulan/Data); nilai tak dikenal otomatis Minor.
         ext.MapPost("/qa-findings", async (ExternalFindingCreate data, HttpContext http, Db db) =>
         {
             var me = http.CurrentExternalUser();
@@ -469,15 +481,23 @@ public static class ExternalQaEndpoints
                 SqlParams.Positional(data.ProjectId))
                 ?? throw ApiException.BadRequest("Proyek ini belum punya QA controller.");
 
-            // Tanpa pilihan: UAT kalau sedang aktif, selain itu Production.
-            var environment = string.IsNullOrWhiteSpace(data.Environment)
-                ? await db.FetchOneAsync<int>(
+            // Pelapor wajib memilih bila UAT dan Production sama-sama aktif;
+            // bila hanya satu yang aktif, itulah yang dipakai.
+            string environment;
+            if (!string.IsNullOrWhiteSpace(data.Environment))
+                environment = NormalizeEnvironment(data.Environment);
+            else
+            {
+                var active = (await db.FetchAllAsync<string>(
                     """
-                    SELECT COUNT(*) FROM dbo.QaProjectPeriods
-                     WHERE ProjectId=@p0 AND [Environment]='Testing' AND [Status]='Active'
+                    SELECT DISTINCT [Environment] FROM dbo.QaProjectPeriods
+                     WHERE ProjectId=@p0 AND [Environment] IN ('Testing','Production') AND [Status]='Active'
                     """,
-                    SqlParams.Positional(data.ProjectId)) > 0 ? "Testing" : "Production"
-                : NormalizeEnvironment(data.Environment);
+                    SqlParams.Positional(data.ProjectId))).ToList();
+                if (active.Count > 1)
+                    throw ApiException.BadRequest("Pilih UAT atau Production.");
+                environment = active.FirstOrDefault() ?? "Production";
+            }
             var periodId = await ActivePeriodIdAsync(db, data.ProjectId, environment);
 
             var findingId = await db.TransactionAsync(async (conn, transaction) =>
@@ -525,8 +545,8 @@ public static class ExternalQaEndpoints
 
             var idea = LimitText(data.Idea, "Ide", MaxIdeaLength)
                 ?? throw ApiException.BadRequest("Ide wajib diisi.");
-            if (data.ImpactRating is null or < 1 or > 10)
-                throw ApiException.BadRequest("Rating dampak bisnis harus 1 sampai 10.");
+            if (data.ImpactRating is not { } impact || !ImpactWeights.Contains(impact))
+                throw ApiException.BadRequest("impact_rating harus 2, 5, 8, atau 10.");
 
             var period = CurrentPeriod();
             var already = await db.FetchOneAsync<int>(
@@ -545,7 +565,7 @@ public static class ExternalQaEndpoints
                     INSERT INTO dbo.IdeaSubmissions (ProjectId, ExternalUserId, IdeaText, ImpactRating, Period)
                     VALUES (@p0, @p1, @p2, @p3, @p4)
                     """,
-                    SqlParams.Positional(data.ProjectId, me.Id, idea, data.ImpactRating.Value, period));
+                    SqlParams.Positional(data.ProjectId, me.Id, idea, impact, period));
             }
             catch (SqlException ex) when (ex.Number is 2601 or 2627)
             {
@@ -580,9 +600,10 @@ public static class ExternalQaEndpoints
     internal static async Task RequireIdeaSchemaAsync(Db db)
     {
         var ready = await SchemaCache.CheckAsync(db,
-            "SELECT CASE WHEN OBJECT_ID('dbo.IdeaSubmissions', 'U') IS NULL THEN 0 ELSE 1 END");
+            "SELECT CASE WHEN OBJECT_ID('dbo.CK_IdeaSubmissions_Impact', 'C') IS NULL " +
+            "OR COL_LENGTH('dbo.IdeaSubmissions', 'IsShortlisted') IS NULL THEN 0 ELSE 1 END");
         if (!ready)
-            throw ApiException.ServiceUnavailable("Fitur ide belum aktif. Jalankan migrasi 024.");
+            throw ApiException.ServiceUnavailable("Fitur ide belum aktif. Jalankan (ulang) migrasi 024.");
     }
 
     // Bulan berjalan menurut WIB (UTC+7), bentuk 2026-12.
@@ -700,7 +721,10 @@ public static class ExternalQaEndpoints
         (value ?? "").Trim().ToLowerInvariant() switch
         {
             "fatal" => "Fatal",
-            "mayor" => "Mayor",
+            "mayor" or "major" => "Mayor",
+            "kosmetik" or "cosmetic" => "Kosmetik",
+            "usulan" or "suggestion" => "Usulan",
+            "data" => "Data",
             _ => "Minor"
         };
 

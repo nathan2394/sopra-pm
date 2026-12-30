@@ -79,7 +79,7 @@ const SelectLabel = React.forwardRef(({ className, ...props }, ref) => (
 ))
 SelectLabel.displayName = SelectPrimitive.Label.displayName
 
-const SelectItem = React.forwardRef(({ className, children, ...props }, ref) => (
+const SelectItem = React.forwardRef(({ className, children, hint, ...props }, ref) => (
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
@@ -93,6 +93,12 @@ const SelectItem = React.forwardRef(({ className, children, ...props }, ref) => 
       </SelectPrimitive.ItemIndicator>
     </span>
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    {hint != null && (
+      // Di luar ItemText, jadi tidak ikut tampil di kotak yang tertutup.
+      <span className="ml-auto pl-4 text-xs tabular-nums text-slate-400">
+        {hint}
+      </span>
+    )}
   </SelectPrimitive.Item>
 ))
 SelectItem.displayName = SelectPrimitive.Item.displayName

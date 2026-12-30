@@ -545,6 +545,9 @@ public sealed class PresentationCommentDto
     public string? AuthorName { get; set; }
     public string? AuthorRole { get; set; }
 
+    /// <summary>Who a reply answers, when that is another reply rather than the note itself.</summary>
+    public string? ReplyToName { get; set; }
+
     public List<PresentationCommentDto> Replies { get; set; } = new();
 }
 
@@ -584,6 +587,8 @@ public sealed class PresentationQaDto
     public string Question { get; set; } = "";
     /// <summary>Null while the presenter has posed the question but not answered it.</summary>
     public string? Answer { get; set; }
+    /// <summary>Who last answered. Null when unknown, as for an answer read from YouTube.</summary>
+    public string? AnsweredBy { get; set; }
     public int SortOrder { get; set; }
     public string? CreatedAt { get; set; }
     public string? UpdatedAt { get; set; }

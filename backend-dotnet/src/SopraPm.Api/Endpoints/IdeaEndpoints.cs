@@ -23,8 +23,12 @@ public static class IdeaEndpoints
         public int ProjectId { get; init; }
         public string ProjectName { get; init; } = "";
         public int IdeaCount { get; init; }
-        public decimal AvgImpact { get; init; }
-        public int MaxImpact { get; init; }
+    }
+
+    public sealed class IdeaLevelCount
+    {
+        public int ImpactRating { get; init; }
+        public int Count { get; init; }
     }
 
     public sealed class IdeaStatsDto
@@ -34,10 +38,9 @@ public static class IdeaEndpoints
         public int ProjectCount { get; init; }     // proyek yang mendapat usulan bulan ini
         public int TotalProjects { get; init; }    // proyek yang bisa dipilih pelapor
         public int ReporterCount { get; init; }
-        public decimal? AvgImpact { get; init; }
-        public int HighCount { get; init; }        // 8-10
-        public int MediumCount { get; init; }      // 5-7
-        public int LowCount { get; init; }         // 1-4
+        public int ShortlistedCount { get; init; }
+        public decimal? AvgImpact { get; init; }   // dari ide yang punya nilai; null bila tidak ada
+        public List<IdeaLevelCount> Levels { get; set; } = new();   // keempat bobot, 10 ke 2
         public List<IdeaProjectStat> Projects { get; set; } = new();
     }
 
@@ -47,12 +50,25 @@ public static class IdeaEndpoints
         public int ProjectId { get; init; }
         public string ProjectName { get; init; } = "";
         public string Idea { get; init; } = "";
-        public int ImpactRating { get; init; }
+        public int? ImpactRating { get; init; }
         public int ReporterId { get; init; }
         public string ReporterName { get; init; } = "";
         public string Period { get; init; } = "";
         [JsonIgnore] public DateTime? Created { get; init; }
         public string? CreatedAt => RowHelpers.Iso(Created);
+        // Tindak lanjut internal tim.
+        public bool IsShortlisted { get; init; }
+        public string? TeamNote { get; init; }
+        public string? NoteByName { get; init; }
+        [JsonIgnore] public DateTime? NoteAtRaw { get; init; }
+        public string? NoteAt => RowHelpers.Iso(NoteAtRaw);
+    }
+
+    // Kolom yang tidak dikirim tidak diubah. team_note "" menghapus catatan.
+    public sealed class IdeaFollowupUpdate
+    {
+        public bool? IsShortlisted { get; set; }
+        public string? TeamNote { get; set; }
     }
 
     // Satu tema dari tim AI. Nama properti JSON ditetapkan eksplisit karena disimpan apa adanya.
@@ -61,6 +77,13 @@ public static class IdeaEndpoints
         [JsonPropertyName("name")] public string? Name { get; set; }
         [JsonPropertyName("description")] public string? Description { get; set; }
         [JsonPropertyName("idea_ids")] public List<int>? IdeaIds { get; set; }
+    }
+
+    // Bentuk isi kolom ThemesJson. Data lama berupa daftar tema saja; keduanya terbaca.
+    public sealed class StoredSummary
+    {
+        [JsonPropertyName("themes")] public List<IdeaThemeInput> Themes { get; set; } = new();
+        [JsonPropertyName("action_plan")] public List<string> ActionPlan { get; set; } = new();
     }
 
     public sealed class IdeaSummaryRequest
@@ -80,8 +103,9 @@ public static class IdeaEndpoints
         public string Name { get; init; } = "";
         public string? Description { get; init; }
         public int IdeaCount { get; init; }
-        public decimal? AvgImpact { get; init; }
+        public List<IdeaLevelCount> Levels { get; init; } = new();   // hanya bobot yang ada di tema
         public List<IdeaThemeProject> Projects { get; init; } = new();
+        public List<int> IdeaIds { get; init; } = new();   // ide tema yang masih ada di bulan itu
     }
 
     public sealed class IdeaSummaryDto
@@ -98,6 +122,7 @@ public static class IdeaEndpoints
         public int? IdeaCountAtGeneration { get; init; }
         public int CurrentIdeaCount { get; init; }
         public List<IdeaThemeView> Themes { get; init; } = new();
+        public List<string> ActionPlan { get; init; } = new();
     }
 
     private sealed class IdeaSummaryRow
@@ -118,11 +143,35 @@ public static class IdeaEndpoints
         public int Id { get; init; }
         public int ProjectId { get; init; }
         public string ProjectName { get; init; } = "";
-        public int ImpactRating { get; init; }
+        public int? ImpactRating { get; init; }
+    }
+
+    private const int MaxTeamNoteLength = 1000;
+
+    private const string IdeaListSelect =
+        """
+        SELECT i.Id, i.ProjectId, p.Name AS ProjectName, i.IdeaText AS Idea,
+               CAST(i.ImpactRating AS INT) AS ImpactRating,
+               i.ExternalUserId AS ReporterId, u.Name AS ReporterName,
+               i.Period, i.CreatedAt AS Created,
+               i.IsShortlisted, i.TeamNote, m.Name AS NoteByName, i.NoteAt AS NoteAtRaw
+          FROM dbo.IdeaSubmissions i
+          JOIN dbo.Projects p ON p.Id = i.ProjectId
+          JOIN dbo.ExternalUsers u ON u.Id = i.ExternalUserId
+          LEFT JOIN dbo.TeamMembers m ON m.Id = i.NoteBy
+        """;
+
+    // Hitungan keempat bobot (10 ke 2), termasuk yang 0. Ide tanpa nilai tidak dihitung.
+    private static List<IdeaLevelCount> AllLevels(IEnumerable<int?> ratings)
+    {
+        var list = ratings.ToList();
+        return ExternalQaEndpoints.ImpactWeights
+            .Select(w => new IdeaLevelCount { ImpactRating = w, Count = list.Count(r => r == w) })
+            .ToList();
     }
 
     // Status Requested yang lebih lama dari ini dianggap tidak dibalas. Sesuaikan dengan lama proses AI.
-    private static readonly TimeSpan SummaryTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan SummaryTimeout = TimeSpan.FromMinutes(5);
 
     private const string SummarySelect =
         """
@@ -161,10 +210,8 @@ public static class IdeaEndpoints
                        COUNT(DISTINCT i.ProjectId) AS ProjectCount,
                        (SELECT COUNT(DISTINCT ProjectId) FROM dbo.ProjectMembers) AS TotalProjects,
                        COUNT(DISTINCT i.ExternalUserId) AS ReporterCount,
-                       CAST(AVG(CAST(i.ImpactRating AS DECIMAL(4,2))) AS DECIMAL(3,1)) AS AvgImpact,
-                       ISNULL(SUM(CASE WHEN i.ImpactRating >= 8 THEN 1 ELSE 0 END), 0) AS HighCount,
-                       ISNULL(SUM(CASE WHEN i.ImpactRating BETWEEN 5 AND 7 THEN 1 ELSE 0 END), 0) AS MediumCount,
-                       ISNULL(SUM(CASE WHEN i.ImpactRating <= 4 THEN 1 ELSE 0 END), 0) AS LowCount
+                       ISNULL(SUM(CASE WHEN i.IsShortlisted = 1 THEN 1 ELSE 0 END), 0) AS ShortlistedCount,
+                       CAST(AVG(CAST(i.ImpactRating AS DECIMAL(4,2))) AS DECIMAL(3,1)) AS AvgImpact
                   FROM dbo.IdeaSubmissions i
                  WHERE i.Period = @p0
                 """,
@@ -172,11 +219,12 @@ public static class IdeaEndpoints
                 ?? throw new InvalidOperationException("Idea stats returned no row");
 
             stats.Period = month;
+            stats.Levels = AllLevels(await db.FetchAllAsync<int?>(
+                "SELECT CAST(ImpactRating AS INT) FROM dbo.IdeaSubmissions WHERE Period = @p0",
+                SqlParams.Positional(month)));
             stats.Projects = await db.FetchAllAsync<IdeaProjectStat>(
                 """
-                SELECT i.ProjectId, p.Name AS ProjectName, COUNT(*) AS IdeaCount,
-                       CAST(AVG(CAST(i.ImpactRating AS DECIMAL(4,2))) AS DECIMAL(3,1)) AS AvgImpact,
-                       CAST(MAX(i.ImpactRating) AS INT) AS MaxImpact
+                SELECT i.ProjectId, p.Name AS ProjectName, COUNT(*) AS IdeaCount
                   FROM dbo.IdeaSubmissions i
                   JOIN dbo.Projects p ON p.Id = i.ProjectId
                  WHERE i.Period = @p0
@@ -203,18 +251,46 @@ public static class IdeaEndpoints
                 values.Add(project_id.Value);
             }
             return await db.FetchAllAsync<IdeaListItem>(
-                $"""
-                SELECT i.Id, i.ProjectId, p.Name AS ProjectName, i.IdeaText AS Idea,
-                       CAST(i.ImpactRating AS INT) AS ImpactRating,
-                       i.ExternalUserId AS ReporterId, u.Name AS ReporterName,
-                       i.Period, i.CreatedAt AS Created
-                  FROM dbo.IdeaSubmissions i
-                  JOIN dbo.Projects p ON p.Id = i.ProjectId
-                  JOIN dbo.ExternalUsers u ON u.Id = i.ExternalUserId
-                 WHERE {where}
-                 ORDER BY i.CreatedAt DESC, i.Id DESC
-                """,
+                $"{IdeaListSelect} WHERE {where} ORDER BY i.CreatedAt DESC, i.Id DESC",
                 SqlParams.Positional(values));
+        });
+
+        // Tanda shortlist dan catatan tim. Keduanya internal; pelapor tidak diberi tahu.
+        api.MapPatch("/ideas/{ideaId:int}", async (
+            int ideaId, IdeaFollowupUpdate data, HttpContext http, Db db) =>
+        {
+            var me = http.CurrentUser();
+            await ProjectAccess.RequireProjectManagerAsync(db, me);
+            await ExternalQaEndpoints.RequireIdeaSchemaAsync(db);
+            if (data.IsShortlisted is null && data.TeamNote is null)
+                throw ApiException.BadRequest("Tidak ada yang diubah.");
+
+            var note = data.TeamNote?.Trim();
+            if (note is { Length: > MaxTeamNoteLength })
+                throw ApiException.BadRequest($"Catatan maksimal {MaxTeamNoteLength} karakter.");
+
+            var sets = new List<string>();
+            var values = new List<object?> { ideaId };
+            if (data.IsShortlisted is not null)
+            {
+                sets.Add($"IsShortlisted = @p{values.Count}");
+                values.Add(data.IsShortlisted.Value);
+            }
+            if (data.TeamNote is not null)
+            {
+                // NoteBy dan NoteAt mencatat siapa yang terakhir mengubah catatan, bukan bintang.
+                sets.Add($"TeamNote = @p{values.Count}, NoteBy = @p{values.Count + 1}, NoteAt = SYSUTCDATETIME()");
+                values.Add(string.IsNullOrEmpty(note) ? null : note);
+                values.Add(me.Id);
+            }
+            var changed = await db.ExecuteAsync(
+                $"UPDATE dbo.IdeaSubmissions SET {string.Join(", ", sets)} WHERE Id = @p0",
+                SqlParams.Positional(values));
+            if (changed == 0) throw ApiException.NotFound("Idea not found");
+
+            return await db.FetchOneAsync<IdeaListItem>(
+                $"{IdeaListSelect} WHERE i.Id = @p0", SqlParams.Positional(ideaId))
+                ?? throw ApiException.NotFound("Idea not found");
         });
 
         // Rangkuman tersimpan satu per bulan; semua PM melihat yang sama.
@@ -262,7 +338,7 @@ public static class IdeaEndpoints
                     """
                     UPDATE dbo.IdeaSummaries
                        SET Status = 'Requested', RequestedBy = @p1,
-                           RequestedAt = SYSUTCDATETIME(), CompletedAt = NULL
+                           RequestedAt = SYSUTCDATETIME()
                      WHERE Id = @p0
                     """,
                     SqlParams.Positional(summaryId, me.Id));
@@ -271,7 +347,7 @@ public static class IdeaEndpoints
             if (!notifier.NotifyIdeaSummaryRequested(summaryId, month))
             {
                 await db.ExecuteAsync(
-                    "UPDATE dbo.IdeaSummaries SET Status = 'Failed', CompletedAt = SYSUTCDATETIME() WHERE Id = @p0",
+                    "UPDATE dbo.IdeaSummaries SET Status = 'Failed' WHERE Id = @p0",
                     SqlParams.Positional(summaryId));
                 throw ApiException.ServiceUnavailable("Webhook tim AI belum dikonfigurasi.");
             }
@@ -302,10 +378,11 @@ public static class IdeaEndpoints
             return new IdeaSummaryDto { Period = period, CurrentIdeaCount = current };
 
         var themes = new List<IdeaThemeView>();
+        var actionPlan = new List<string>();
         if (!string.IsNullOrWhiteSpace(row.ThemesJson))
         {
-            var parsed = JsonSerializer.Deserialize<List<IdeaThemeInput>>(row.ThemesJson)
-                         ?? new List<IdeaThemeInput>();
+            var stored = ParseStored(row.ThemesJson);
+            actionPlan = stored.ActionPlan ?? new List<string>();
             var briefs = (await db.FetchAllAsync<IdeaBrief>(
                 """
                 SELECT i.Id, i.ProjectId, p.Name AS ProjectName,
@@ -316,7 +393,7 @@ public static class IdeaEndpoints
                 """,
                 SqlParams.Positional(period))).ToDictionary(b => b.Id);
 
-            foreach (var t in parsed)
+            foreach (var t in stored.Themes)
             {
                 var found = (t.IdeaIds ?? new List<int>())
                     .Where(briefs.ContainsKey).Select(id => briefs[id]).ToList();
@@ -324,10 +401,10 @@ public static class IdeaEndpoints
                 {
                     Name = t.Name ?? "",
                     Description = t.Description,
+                    IdeaIds = found.Select(b => b.Id).ToList(),
                     IdeaCount = found.Count,
-                    AvgImpact = found.Count == 0
-                        ? null
-                        : Math.Round((decimal)found.Average(b => b.ImpactRating), 1),
+                    Levels = AllLevels(found.Select(b => b.ImpactRating))
+                        .Where(l => l.Count > 0).ToList(),
                     Projects = found
                         .GroupBy(b => new { b.ProjectId, b.ProjectName })
                         .Select(g => new IdeaThemeProject
@@ -355,7 +432,18 @@ public static class IdeaEndpoints
             IdeaCountAtGeneration = row.IdeaCountAtGeneration,
             CurrentIdeaCount = current,
             Themes = themes,
+            ActionPlan = actionPlan,
         };
+    }
+
+    // ThemesJson berisi daftar tema [...] (data lama) atau objek {"themes":[...],"action_plan":[...]}.
+    private static StoredSummary ParseStored(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind == JsonValueKind.Array)
+            return new StoredSummary { Themes = root.Deserialize<List<IdeaThemeInput>>() ?? new() };
+        return root.Deserialize<StoredSummary>() ?? new StoredSummary();
     }
 
     // Kosong berarti bulan berjalan; selain itu harus YYYY-MM.

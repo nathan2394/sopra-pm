@@ -20,6 +20,7 @@ import StatusBadge, {
 import {
   ACCEPT,
   MAX_FILES,
+  sendFilesToChat,
   uploadFiles,
 } from "@/components/external/uploadFiles";
 import { envLabel, QA_KATEGORI_LABEL } from "@/lib/constants";
@@ -149,6 +150,24 @@ export default function PortalFindingDrawer({
     }
   };
 
+  // 📎 di chat: file jadi lampiran temuan dan tampil di percakapan.
+  const attachToChat = async (files) => {
+    const { detail: next, failed } = await sendFilesToChat(
+      findingId,
+      files,
+    ).catch(() => ({
+      detail: null,
+      failed: [{ name: "", message: "Could not send." }],
+    }));
+    failed.forEach((f) =>
+      toast.error(f.name || "Upload", { description: f.message }),
+    );
+    if (next) {
+      setDetail(next);
+      setReload((n) => n + 1);
+    }
+  };
+
   const onPaste = (e) => {
     const pasted = filesFromPaste(e);
     if (!pasted.length) return;
@@ -191,162 +210,166 @@ export default function PortalFindingDrawer({
               tab === "messages" ? "flex flex-col" : "overflow-y-auto"
             }`}
           >
-          <div className={tab === "detail" ? "space-y-5" : "hidden"}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-              <StatusBadge status={finding.status} />
-              <span>{envLabel(finding.environment)}</span>
-              <KategoriText kategori={finding.kategori} />
-              <span className="text-slate-500">
-                Reported {formatDate(finding.found_at)}
-              </span>
+            <div className={tab === "detail" ? "space-y-5" : "hidden"}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                <StatusBadge status={finding.status} />
+                <span>{envLabel(finding.environment)}</span>
+                <KategoriText kategori={finding.kategori} />
+                <span className="text-slate-500">
+                  Reported {formatDate(finding.found_at)}
+                </span>
+              </div>
+
+              <Progress status={finding.status} />
+
+              {detail?.status === "Ready to retest" && !editing && (
+                <RetestBox
+                  findingId={findingId}
+                  onDone={(updated) => {
+                    setDetail(updated);
+                    onSaved();
+                  }}
+                />
+              )}
+
+              {!detail && !error && (
+                <div className="animate-pulse space-y-2" aria-label="Loading">
+                  <div className="h-3 w-20 rounded bg-slate-200" />
+                  <div className="h-4 w-2/3 rounded bg-slate-200" />
+                </div>
+              )}
+
+              {editing ? (
+                <EditReport
+                  detail={detail}
+                  uatActive={
+                    projects.find((p) => p.id === detail.project_id)?.uat_active
+                  }
+                  onCancel={() => setEditing(false)}
+                  onSaved={(updated) => {
+                    setDetail(updated);
+                    setEditing(false);
+                    onSaved();
+                  }}
+                />
+              ) : (
+                <>
+                  {detail?.status === "Open" && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditing(true)}
+                      >
+                        Edit report
+                      </Button>
+                    </div>
+                  )}
+                  {SECTIONS.map(
+                    ([key, label]) =>
+                      finding[key] && (
+                        <div key={key}>
+                          <div className="text-xs font-medium text-slate-500">
+                            {label}
+                          </div>
+                          {key === "description" ? (
+                            <LogText text={finding[key]} />
+                          ) : (
+                            <div className="mt-1 whitespace-pre-wrap break-words text-slate-800">
+                              {finding[key]}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                  )}
+                </>
+              )}
+
+              {filesReady && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-slate-500">
+                    Attachments ({files.length}/{MAX_FILES})
+                  </div>
+                  {files.length === 0 && !filesError && (
+                    <div className="text-xs text-slate-500">
+                      No attachments yet.
+                    </div>
+                  )}
+                  {filesError && (
+                    <div className="text-xs text-red-600">
+                      Could not load the attachments.
+                    </div>
+                  )}
+                  {files.length > 0 && (
+                    <ul className="space-y-2">
+                      {files.map((a) => (
+                        <li key={a.id}>
+                          <AttachmentRow file={a} onView={setViewing} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {!closed && files.length < MAX_FILES && (
+                    <label
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragging(false);
+                        addFiles(Array.from(e.dataTransfer.files));
+                      }}
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed p-3 text-[13px] focus-within:ring-2 focus-within:ring-blue-500 ${
+                        dragging
+                          ? "border-blue-400 bg-blue-50 text-blue-700"
+                          : "border-slate-300 text-slate-500 hover:border-blue-300 hover:text-blue-700"
+                      }`}
+                      data-testid="portal-add-files"
+                    >
+                      <Paperclip size={18} className="shrink-0" />
+                      {uploading
+                        ? "Uploading…"
+                        : "Click, drag, or paste (Ctrl+V) a screenshot — PNG, JPEG, GIF, WEBP, PDF, max 10 MB"}
+                      <input
+                        type="file"
+                        multiple
+                        accept={ACCEPT}
+                        disabled={!canAdd}
+                        className="sr-only"
+                        aria-label="Add files"
+                        onChange={(e) => {
+                          const picked = Array.from(e.target.files || []);
+                          e.target.value = "";
+                          addFiles(picked);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
 
-            <Progress status={finding.status} />
-
-            {detail?.status === "Ready to retest" && !editing && (
-              <RetestBox
-                findingId={findingId}
-                onDone={(updated) => {
-                  setDetail(updated);
-                  onSaved();
-                }}
-              />
-            )}
-
-            {!detail && !error && (
-              <div className="animate-pulse space-y-2" aria-label="Loading">
-                <div className="h-3 w-20 rounded bg-slate-200" />
-                <div className="h-4 w-2/3 rounded bg-slate-200" />
-              </div>
-            )}
-
-            {editing ? (
-              <EditReport
-                detail={detail}
-                uatActive={
-                  projects.find((p) => p.id === detail.project_id)?.uat_active
+            <div
+              className={
+                tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+              }
+            >
+              <ChatThread
+                viewer="reporter"
+                messages={detail ? splitLog(detail.description).messages : []}
+                finding={detail}
+                onAsk={detail && !closed && !editing ? sendNote : undefined}
+                onAttach={
+                  detail && !closed && !editing ? attachToChat : undefined
                 }
-                onCancel={() => setEditing(false)}
-                onSaved={(updated) => {
-                  setDetail(updated);
-                  setEditing(false);
-                  onSaved();
-                }}
+                loadFile={fetchExternalAttachmentUrl}
+                placeholder="Add details or answer the team… (Enter to send, Shift+Enter for a new line)"
+                ariaLabel="Additional info"
               />
-            ) : (
-              <>
-                {detail?.status === "Open" && (
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditing(true)}
-                    >
-                      Edit report
-                    </Button>
-                  </div>
-                )}
-                {SECTIONS.map(
-                  ([key, label]) =>
-                    finding[key] && (
-                      <div key={key}>
-                        <div className="text-xs font-medium text-slate-500">
-                          {label}
-                        </div>
-                        {key === "description" ? (
-                          <LogText text={finding[key]} />
-                        ) : (
-                          <div className="mt-1 whitespace-pre-wrap break-words text-slate-800">
-                            {finding[key]}
-                          </div>
-                        )}
-                      </div>
-                    ),
-                )}
-              </>
-            )}
-
-            {filesReady && (
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-slate-500">
-                  Attachments ({files.length}/{MAX_FILES})
-                </div>
-                {files.length === 0 && !filesError && (
-                  <div className="text-xs text-slate-500">
-                    No attachments yet.
-                  </div>
-                )}
-                {filesError && (
-                  <div className="text-xs text-red-600">
-                    Could not load the attachments.
-                  </div>
-                )}
-                {files.length > 0 && (
-                  <ul className="space-y-2">
-                    {files.map((a) => (
-                      <li key={a.id}>
-                        <AttachmentRow file={a} onView={setViewing} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {!closed && files.length < MAX_FILES && (
-                  <label
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragging(true);
-                    }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragging(false);
-                      addFiles(Array.from(e.dataTransfer.files));
-                    }}
-                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed p-3 text-[13px] focus-within:ring-2 focus-within:ring-blue-500 ${
-                      dragging
-                        ? "border-blue-400 bg-blue-50 text-blue-700"
-                        : "border-slate-300 text-slate-500 hover:border-blue-300 hover:text-blue-700"
-                    }`}
-                    data-testid="portal-add-files"
-                  >
-                    <Paperclip size={18} className="shrink-0" />
-                    {uploading
-                      ? "Uploading…"
-                      : "Click, drag, or paste (Ctrl+V) a screenshot — PNG, JPEG, GIF, WEBP, PDF, max 10 MB"}
-                    <input
-                      type="file"
-                      multiple
-                      accept={ACCEPT}
-                      disabled={!canAdd}
-                      className="sr-only"
-                      aria-label="Add files"
-                      onChange={(e) => {
-                        const picked = Array.from(e.target.files || []);
-                        e.target.value = "";
-                        addFiles(picked);
-                      }}
-                    />
-                  </label>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div
-            className={
-              tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"
-            }
-          >
-            <ChatThread
-              viewer="reporter"
-              messages={detail ? splitLog(detail.description).messages : []}
-              finding={detail}
-              onAsk={detail && !closed && !editing ? sendNote : undefined}
-              placeholder="Add details or answer the team… (Enter to send, Shift+Enter for a new line)"
-              ariaLabel="Additional info"
-            />
-          </div>
+            </div>
           </div>
         )}
 
@@ -627,7 +650,11 @@ function EditReport({ detail, uatActive, onCancel, onSaved }) {
   };
 
   return (
-    <form onSubmit={save} className="space-y-3" data-testid="portal-edit-report">
+    <form
+      onSubmit={save}
+      className="space-y-3"
+      data-testid="portal-edit-report"
+    >
       <label className="block text-xs font-medium text-slate-500">
         Menu
         <Input
@@ -655,11 +682,13 @@ function EditReport({ detail, uatActive, onCancel, onSaved }) {
             value={form.kategori}
             onChange={set("kategori")}
           >
-            {["Fatal", "Mayor", "Minor"].map((c) => (
-              <option key={c} value={c}>
-                {QA_KATEGORI_LABEL[c]}
-              </option>
-            ))}
+            {["Fatal", "Mayor", "Minor", "Kosmetik", "Usulan", "Data"].map(
+              (c) => (
+                <option key={c} value={c}>
+                  {QA_KATEGORI_LABEL[c]}
+                </option>
+              ),
+            )}
           </select>
         </label>
         <label className="block text-xs font-medium text-slate-500">

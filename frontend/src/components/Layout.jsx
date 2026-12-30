@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import UserPicker from "@/components/UserPicker";
+import TeamNotificationBell from "@/components/TeamNotificationBell";
+import TeamChat from "@/components/chat/TeamChat";
 import NexoraLogo, { APP_VERSION } from "@/components/NexoraLogo";
 import { useAuth } from "@/lib/AuthContext";
 import { isAdminRole } from "@/lib/constants";
@@ -404,6 +406,7 @@ export default function Layout() {
             </h1>
           </div>
           <div className="ml-auto flex items-center gap-3 pl-3">
+            <TeamNotificationBell />
             <UserPicker compact />
             <div className="hidden text-right lg:block">
               <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-500">
@@ -420,10 +423,12 @@ export default function Layout() {
           </div>
         </header>
 
-        <div className="min-h-[calc(100vh-3rem)] p-4 sm:p-6 scrollbar-thin">
+        {/* pb-16: ruang untuk tab Messages di tepi bawah kanan. */}
+        <div className="min-h-[calc(100vh-3rem)] p-4 pb-16 sm:p-6 sm:pb-16 scrollbar-thin">
           <Outlet />
         </div>
       </main>
+      <TeamChat />
     </div>
   );
 }

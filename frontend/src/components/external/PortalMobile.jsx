@@ -3,6 +3,7 @@ import {
   Bell,
   CaretLeft,
   CaretRight,
+  ChatCircle,
   House,
   MagnifyingGlass,
   Plus,
@@ -252,7 +253,7 @@ function ReportsTab({
       <h1 className="break-words text-xl font-semibold text-slate-900">
         {project.name}
       </h1>
-      <div className="flex w-full rounded-lg bg-slate-100 p-1">
+      {/* <div className="flex w-full rounded-lg bg-slate-100 p-1">
         {[
           ["mine", "My reports", mineCount],
           ["all", "All findings", scopedCount],
@@ -271,7 +272,7 @@ function ReportsTab({
             {label} ({count})
           </button>
         ))}
-      </div>
+      </div> */}
       <div className="relative">
         <MagnifyingGlass
           size={16}
@@ -395,9 +396,7 @@ function NotificationsTab({ notifications, onOpen }) {
                 <span className="min-w-0 flex-1">
                   <span
                     className={`block text-sm ${
-                      n.read
-                        ? "text-slate-500"
-                        : "font-semibold text-slate-900"
+                      n.read ? "text-slate-500" : "font-semibold text-slate-900"
                     }`}
                   >
                     {n.text}
@@ -432,6 +431,8 @@ export default function PortalMobile(props) {
     error,
     onRetry,
     notifications,
+    chatUnread = 0,
+    onChat,
     onOpen,
     onReport,
     canReport,
@@ -488,7 +489,8 @@ export default function PortalMobile(props) {
         onMore={() => setLimit((n) => n + PAGE)}
       />
     );
-  else body = <NotificationsTab notifications={notifications} onOpen={onOpen} />;
+  else
+    body = <NotificationsTab notifications={notifications} onOpen={onOpen} />;
 
   const nav = (to, label, Icon) => (
     <button
@@ -509,6 +511,24 @@ export default function PortalMobile(props) {
       <header className="flex items-center gap-2.5 border-b border-slate-200 bg-white px-4 py-2.5">
         <NexoraLogo compact />
         <span className="font-semibold text-slate-900">Report Portal</span>
+        <button
+          type="button"
+          onClick={() => setTab("notifications")}
+          aria-label={
+            unread ? `Notifications, ${unread} unread` : "Notifications"
+          }
+          className={`relative -mr-1.5 ml-auto rounded-md p-1.5 active:bg-slate-100 ${
+            tab === "notifications" ? "text-blue-600" : "text-slate-600"
+          }`}
+          data-testid="portal-notifications"
+        >
+          <Bell size={22} />
+          {unread > 0 && (
+            <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </button>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
@@ -535,21 +555,26 @@ export default function PortalMobile(props) {
 
         <button
           type="button"
-          onClick={() => setTab("notifications")}
-          className={`${tabCls} ${
-            tab === "notifications" ? "text-blue-600" : "text-slate-400"
-          }`}
-          data-testid="portal-notifications"
+          onClick={onChat}
+          disabled={!onChat}
+          aria-label={
+            chatUnread ? `Messages, ${chatUnread} unread` : "Messages"
+          }
+          className={`${tabCls} text-slate-400`}
+          data-testid="portal-chat"
         >
           <span className="relative">
-            <Bell size={22} weight="bold" />
-            {unread > 0 && (
-              <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
-                {unread > 9 ? "9+" : unread}
+            <ChatCircle size={22} weight="bold" />
+            {chatUnread > 0 && (
+              <span
+                className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
+                data-testid="chat-unread"
+              >
+                {chatUnread > 9 ? "9+" : chatUnread}
               </span>
             )}
           </span>
-          Notifications
+          Messages
         </button>
 
         <button

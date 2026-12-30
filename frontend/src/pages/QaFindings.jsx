@@ -100,6 +100,11 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { splitLog } from "@/components/LogMessages";
+import {
+  hasNewReply,
+  markSeen,
+  seenRecord,
+} from "@/components/mobile/ticketSeen";
 
 /** Sentinels: a Radix Select item cannot carry an empty value. */
 const ALL = "all";
@@ -237,6 +242,22 @@ export default function QaFindings() {
   const canDev = qaCanDev(user?.role);
   const canTester = qaCanTest(user?.role);
 
+  // ?finding=ID (dari lonceng notifikasi) membuka drawer temuan itu sekali.
+  const linkedId = Number(searchParams.get("finding")) || null;
+  const linkedHandled = useRef(null);
+  useEffect(() => {
+    if (!linkedId || linkedHandled.current === linkedId) return;
+    if (!findings.some((f) => f.id === linkedId)) return;
+    linkedHandled.current = linkedId;
+    setSelectedId(linkedId);
+  }, [linkedId, findings]);
+
+  // Membuka temuan berarti notifikasinya sudah dibaca (lonceng dan tanda New reply).
+  useEffect(() => {
+    const opened = findings.find((f) => f.id === selectedId);
+    if (opened && user?.id) markSeen(user.id, opened, canDev);
+  }, [selectedId, findings, user?.id, canDev]);
+
   // Each role lands on what is waiting for them: developers on unfinished
   // findings, QA on the ones ready to retest.
   const defaultStatus =
@@ -327,6 +348,7 @@ export default function QaFindings() {
       kategori: "Minor",
       environment: env,
       qa_period_id: period.id,
+      period_name: period.name,
     });
   };
 
@@ -350,7 +372,9 @@ export default function QaFindings() {
       setNewRow(null);
       // A new finding is Open, so this filter would hide it right after saving.
       if (applied.status === "Ready to retest") setFilter("status", "");
-      toast.success(`New finding added to ${logName}`);
+      toast.success(
+        `New finding added to ${logName} · ${envLabel(newRow.environment)}`,
+      );
       if (pendingFiles.length) {
         try {
           if (!created?.id) throw new Error("no id");
@@ -413,7 +437,8 @@ export default function QaFindings() {
       await load();
     } catch (requestError) {
       toast.error(
-        requestError?.response?.data?.detail || `Could not start ${envLabel(periodEnv)} period.`,
+        requestError?.response?.data?.detail ||
+          `Could not start ${envLabel(periodEnv)} period.`,
       );
     }
   };
@@ -491,7 +516,9 @@ export default function QaFindings() {
           <Button variant="outline" onClick={() => setPeriodDialogOpen(false)}>
             Cancel
           </Button>
-          <Button onClick={savePeriod}>Start {envLabel(periodEnv)} period</Button>
+          <Button onClick={savePeriod}>
+            Start {envLabel(periodEnv)} period
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -789,29 +816,32 @@ export default function QaFindings() {
       "Waiting on Dev",
       "Waiting on QA",
     ];
-    const rows = listRows.map(({ project, sit, testing, allSum, prodOpen, turns }) =>
-      [
-        project.name,
-        picOf(project)?.name ?? "",
-        assigneesOf(project)
-          .map((person) => person.name)
-          .join("; "),
-        sit ? `${sit.start_date} – ${sit.end_date || "open"}` : "No SIT",
-        testing
-          ? `${testing.start_date} – ${testing.end_date || "open"}`
-          : "No UAT",
-        allSum.closed,
-        allSum.total,
-        allSum.open,
-        allSum.score ?? "",
-        prodOpen,
-        allSum.byKategori.Fatal || 0,
-        allSum.byKategori.Mayor || 0,
-        (turns.dev || 0) + (turns["dev-working"] || 0) + (turns.reopened || 0),
-        turns.retest || 0,
-      ]
-        .map(cell)
-        .join(","),
+    const rows = listRows.map(
+      ({ project, sit, testing, allSum, prodOpen, turns }) =>
+        [
+          project.name,
+          picOf(project)?.name ?? "",
+          assigneesOf(project)
+            .map((person) => person.name)
+            .join("; "),
+          sit ? `${sit.start_date} – ${sit.end_date || "open"}` : "No SIT",
+          testing
+            ? `${testing.start_date} – ${testing.end_date || "open"}`
+            : "No UAT",
+          allSum.closed,
+          allSum.total,
+          allSum.open,
+          allSum.score ?? "",
+          prodOpen,
+          allSum.byKategori.Fatal || 0,
+          allSum.byKategori.Mayor || 0,
+          (turns.dev || 0) +
+            (turns["dev-working"] || 0) +
+            (turns.reopened || 0),
+          turns.retest || 0,
+        ]
+          .map(cell)
+          .join(","),
     );
     const csv = [columns.map(cell).join(","), ...rows].join("\r\n");
     const url = URL.createObjectURL(
@@ -1194,7 +1224,11 @@ export default function QaFindings() {
                                 onClick={() =>
                                   openProject(
                                     project.id,
-                                    testing ? "Testing" : sit ? "SIT" : undefined,
+                                    testing
+                                      ? "Testing"
+                                      : sit
+                                        ? "SIT"
+                                        : undefined,
                                   )
                                 }
                                 data-testid={`qa-project-uat-${project.id}`}
@@ -1260,9 +1294,9 @@ export default function QaFindings() {
         current.map((item) => (item.id === finding.id ? result.finding : item)),
       );
       if (result.telegram_notified)
-        toast.success("Question sent. Reporter notified on Telegram.");
+        toast.success("Message sent. Reporter notified on Telegram.");
       else
-        toast.warning("Question saved. Please contact the reporter directly.");
+        toast.warning("Message saved. Please contact the reporter directly.");
       return true;
     } catch (requestError) {
       toast.error(
@@ -1654,6 +1688,8 @@ export default function QaFindings() {
   const drawerRow = logFindings.find(
     ({ finding }) => finding.id === selectedId,
   );
+  // Satu kali baca tanda dibaca per render tabel.
+  const seenNow = user?.id ? seenRecord(user.id) : null;
 
   return (
     <div className="space-y-5" data-testid="qa-page">
@@ -1741,7 +1777,7 @@ export default function QaFindings() {
             onClick={() => setModulOpen(true)}
             data-testid="qa-open-modul"
           >
-            <ChartLine size={15} /> 
+            <ChartLine size={15} />
             Module recap
           </Button>
           {canTester &&
@@ -1983,10 +2019,7 @@ export default function QaFindings() {
                     "Developer",
                     "Last update",
                   ].map((label) => (
-                    <Th
-                      key={label}
-                      className="text-xs"
-                    >
+                    <Th key={label} className="text-xs">
                       {label}
                     </Th>
                   ))}
@@ -2030,9 +2063,20 @@ export default function QaFindings() {
                         </span>
                         {splitLog(finding.description).messages.length > 0 && (
                           <span className="text-[11px] text-slate-500">
-                            {splitLog(finding.description).messages.length} message(s)
+                            {splitLog(finding.description).messages.length}{" "}
+                            message(s)
                           </span>
                         )}
+                        {user?.id &&
+                          selectedId !== finding.id &&
+                          hasNewReply(finding, canDev, user.id, seenNow) && (
+                            <span
+                              className="ml-1.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800"
+                              data-testid={`qa-new-reply-${finding.id}`}
+                            >
+                              New reply
+                            </span>
+                          )}
                       </Td>
                       <Td>
                         <Pill tone={QA_KATEGORI_TONE[finding.kategori]}>

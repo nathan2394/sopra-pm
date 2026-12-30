@@ -16,6 +16,7 @@ import DrawerTabs from "@/components/DrawerTabs";
 import AttachmentPanel from "@/components/AttachmentPanel";
 import { canAskReporter } from "@/components/AskReporter";
 import ChatThread from "@/components/ChatThread";
+import { fetchQaAttachmentObjectUrl } from "@/lib/api";
 import {
   QA_CHECK_STATUSES,
   envLabel,
@@ -38,6 +39,21 @@ const fmtDate = (date) =>
 const selectCls =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const labelCls = "mb-1 block text-xs text-slate-500";
+// Tim menutup laporan pelapor eksternal tanpa menunggu pelapor.
+const CLOSE_OPTIONS = [
+  {
+    key: "fixed",
+    value: "OK",
+    label: "Fixed by QA",
+    hint: "Real issue, resolved without the developer (e.g. data updated).",
+  },
+  {
+    key: "notbug",
+    value: "Diluar Lingkup",
+    label: "Not a bug",
+    hint: "Wrong usage, duplicate, or a feature request.",
+  },
+];
 const DOT = {
   red: "border-red-500",
   green: "border-green-500",
@@ -187,12 +203,21 @@ function ViewBody({
     setBusy(false);
   };
 
-  const closeForReporter = async () => {
-    if (!window.confirm("Close this report without the reporter's answer?"))
-      return;
+  // Tester menutup laporan pelapor: sudah dibereskan QA, atau bukan bug.
+  const canCloseReport = external && canTester && status.key !== "closed";
+  const [closing, setClosing] = useState(false);
+  const [closeAs, setCloseAs] = useState("OK");
+  const [closeReason, setCloseReason] = useState("");
+
+  const closeReport = async () => {
+    const payload = { retest_status: closeAs };
+    if (closeReason.trim()) payload.retest_note = closeReason.trim();
     setBusy(true);
-    await onPatch(finding, { retest_status: "OK" }, `Finding ${no} closed`);
+    await onPatch(finding, payload, `Finding ${no} closed`);
     setBusy(false);
+    setClosing(false);
+    setCloseAs("OK");
+    setCloseReason("");
   };
 
   // Hasil retest untuk yang tidak bisa mengisinya; kosong kalau belum ada.
@@ -225,16 +250,6 @@ function ViewBody({
       {status.key === "ready" && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-700">
           {external ? "Waiting for reporter." : "Waiting for QA retest."}
-          {external && isAdminRole(user?.role) && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={closeForReporter}
-              disabled={busy}
-            >
-              Close (reporter not responding)
-            </Button>
-          )}
         </div>
       )}
     </>
@@ -299,53 +314,53 @@ function ViewBody({
                   </div>
                 ) : (
                   <>
-                {afterOpen && (
-                  <div className="flex justify-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={reportEdited}
-                      onClick={() => setShowFields(false)}
-                    >
-                      Hide report fields
-                    </Button>
-                  </div>
-                )}
-                <div className="grid grid-cols-[1fr_140px] gap-3">
-                  <div>
-                    <label className={labelCls}>Menu</label>
-                    <Input
-                      className="h-10"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      data-testid={`qa-menu-${no}`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Category</label>
-                    <select
-                      className={selectCls}
-                      value={kategori}
-                      onChange={(e) => setKategori(e.target.value)}
-                      data-testid={`qa-kategori-${no}`}
-                    >
-                      {QA_KATEGORI.map((item) => (
-                        <option key={item} value={item}>
-                          {QA_KATEGORI_LABEL[item] || item}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className={labelCls}>Finding log</label>
-                  <Textarea
-                    rows={4}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    data-testid={`qa-log-${no}`}
-                  />
-                </div>
+                    {afterOpen && (
+                      <div className="flex justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={reportEdited}
+                          onClick={() => setShowFields(false)}
+                        >
+                          Hide report fields
+                        </Button>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-[1fr_140px] gap-3">
+                      <div>
+                        <label className={labelCls}>Menu</label>
+                        <Input
+                          className="h-10"
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                          data-testid={`qa-menu-${no}`}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Category</label>
+                        <select
+                          className={selectCls}
+                          value={kategori}
+                          onChange={(e) => setKategori(e.target.value)}
+                          data-testid={`qa-kategori-${no}`}
+                        >
+                          {QA_KATEGORI.map((item) => (
+                            <option key={item} value={item}>
+                              {QA_KATEGORI_LABEL[item] || item}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Finding log</label>
+                      <Textarea
+                        rows={4}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        data-testid={`qa-log-${no}`}
+                      />
+                    </div>
                   </>
                 )}
                 {canRetest ? (
@@ -511,12 +526,75 @@ function ViewBody({
           <ChatThread
             messages={log.messages}
             finding={finding}
+            loadFile={fetchQaAttachmentObjectUrl}
             onAsk={
               canAskReporter(finding, user?.role) ? onAskReporter : undefined
             }
           />
         </div>
       </div>
+
+      {closing && (
+        <div className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-3">
+          <fieldset className="space-y-1.5">
+            <legend className={labelCls}>Close as</legend>
+            {CLOSE_OPTIONS.map((o) => (
+              <label
+                key={o.value}
+                className="flex cursor-pointer items-start gap-2 text-sm"
+              >
+                <input
+                  type="radio"
+                  name="close-as"
+                  className="mt-1"
+                  checked={closeAs === o.value}
+                  onChange={() => setCloseAs(o.value)}
+                  data-testid={`finding-close-as-${o.key}`}
+                />
+                <span>
+                  <span className="font-medium text-slate-900">{o.label}</span>
+                  <span className="block text-xs text-slate-500">{o.hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <div>
+            <label className={labelCls} htmlFor="close-reason">
+              Reason (optional, visible to the reporter)
+            </label>
+            <Textarea
+              id="close-reason"
+              rows={2}
+              value={closeReason}
+              onChange={(e) => setCloseReason(e.target.value)}
+              placeholder={
+                closeAs === "OK"
+                  ? "e.g. Customer data updated."
+                  : "e.g. Wrong input, already helped the user."
+              }
+              data-testid="finding-close-reason"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setClosing(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={closeReport}
+              disabled={busy}
+              data-testid="finding-close-confirm"
+            >
+              Close report
+            </Button>
+          </div>
+        </div>
+      )}
 
       <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 sm:justify-between">
         {canTester ? (
@@ -531,6 +609,15 @@ function ViewBody({
           <span />
         )}
         <div className="flex flex-wrap justify-end gap-2">
+          {canCloseReport && !closing && (
+            <Button
+              variant="outline"
+              onClick={() => setClosing(true)}
+              data-testid="finding-close-report"
+            >
+              Close report
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
@@ -539,6 +626,13 @@ function ViewBody({
     </>
   );
 }
+
+// Warna teks lingkungan di judul drawer temuan baru.
+const ENV_TONE = {
+  SIT: "text-slate-600",
+  Testing: "text-blue-600",
+  Production: "text-emerald-600",
+};
 
 function NewBody({
   newRow,
@@ -557,11 +651,22 @@ function NewBody({
   return (
     <>
       <SheetHeader className="border-b border-slate-200 px-4 py-3 text-left">
-        <SheetTitle className="text-lg font-semibold text-slate-900">
+        <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-slate-900">
           Add finding
+          {newRow.environment && (
+            <span
+              className={`text-sm font-semibold ${
+                ENV_TONE[newRow.environment] || ENV_TONE.SIT
+              }`}
+              data-testid="qa-draft-env"
+            >
+              {envLabel(newRow.environment)}
+            </span>
+          )}
         </SheetTitle>
         <SheetDescription className="text-xs text-slate-500">
           PIC {userName || "—"} · {userRole || "—"}
+          {newRow.period_name && ` · ${newRow.period_name}`}
         </SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">

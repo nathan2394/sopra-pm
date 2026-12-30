@@ -42,31 +42,36 @@ export default function PublicWeeklyReport() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
-  // Read-only, and on the same bare fetch as the report itself: no create
-  // function, so the composer renders locked, and no API client, so a 401 can
-  // never bounce a reader to the login page.
-  const comments = useMemo(() => {
+  // On the same bare fetch as the report itself: no API client, so a 401 can
+  // never bounce a reader to the login page. The reader is the owner and may
+  // leave comments and answer Q&A (shown as "Pak Bagio").
+  const { comments, qa } = useMemo(() => {
     const withKey = (extra = {}) =>
       new URLSearchParams({ ...extra, ...(key ? { k: key } : {}) }).toString();
     const read = (url) =>
       fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable"))));
     return {
-      list: (presentationId) =>
-        read(`${API}/public/presentations/${presentationId}/comments?${withKey()}`),
-      counts: (week) => read(`${API}/public/presentations/comment-counts?${withKey({ week })}`),
-    };
-  }, [key]);
-
-  // No answer function: the public report shows the Q&A but cannot change it.
-  const qa = useMemo(() => {
-    const withKey = (extra = {}) =>
-      new URLSearchParams({ ...extra, ...(key ? { k: key } : {}) }).toString();
-    const read = (url) =>
-      fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable"))));
-    return {
-      list: (presentationId) =>
-        read(`${API}/public/presentations/${presentationId}/qa?${withKey()}`),
-      counts: (week) => read(`${API}/public/presentations/qa-counts?${withKey({ week })}`),
+      comments: {
+        list: (presentationId) =>
+          read(`${API}/public/presentations/${presentationId}/comments?${withKey()}`),
+        counts: (week) => read(`${API}/public/presentations/comment-counts?${withKey({ week })}`),
+        create: (presentationId, body) =>
+          fetch(`${API}/public/presentations/${presentationId}/comments?${withKey()}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable")))),
+      },
+      qa: {
+        list: (presentationId) =>
+          read(`${API}/public/presentations/${presentationId}/qa?${withKey()}`),
+        answer: (presentationId, qaId, text) =>
+          fetch(`${API}/public/presentations/${presentationId}/qa/${qaId}?${withKey()}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ answer: text }),
+          }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable")))),
+      },
     };
   }, [key]);
 
@@ -87,11 +92,12 @@ export default function PublicWeeklyReport() {
     };
   }, [from, to, key]);
 
-  const goWeek = (delta) => {
+  const openWeek = (day) => {
     const p = new URLSearchParams(params);
-    p.set("week", iso(addDays(weekStart, delta * 7)));
+    p.set("week", day);
     setParams(p);
   };
+  const goWeek = (delta) => openWeek(iso(addDays(weekStart, delta * 7)));
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 antialiased">
@@ -103,6 +109,7 @@ export default function PublicWeeklyReport() {
           error={error}
           onPrev={() => goWeek(-1)}
           onNext={() => goWeek(1)}
+          onGoToWeek={openWeek}
           comments={comments}
           qa={qa}
         />

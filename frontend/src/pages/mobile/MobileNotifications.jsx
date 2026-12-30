@@ -9,6 +9,7 @@ import {
   markAllSeen,
   notificationOf,
   seenRecord,
+  watches,
 } from "@/components/mobile/ticketSeen";
 
 export default function MobileNotifications() {
@@ -32,12 +33,13 @@ export default function MobileNotifications() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Testers are told about their own tickets; developers about all of them.
+  // Developers are told about every ticket; testers about their own plus external reports.
   const items = useMemo(
     () =>
       findings
-        .filter((f) => isDev || Number(f.reported_by_id) === Number(user?.id))
-        .map((f) => ({ f, note: notificationOf(f, isDev) }))
+        .filter((f) => watches(f, isDev, user?.id))
+        // Hanya progres; balasan pelapor ada di Messages.
+        .map((f) => ({ f, note: notificationOf(f, isDev, false) }))
         .filter((item) => item.note)
         .sort((a, b) => b.note.at.getTime() - a.note.at.getTime())
         .slice(0, 50),
@@ -47,7 +49,8 @@ export default function MobileNotifications() {
   // version only forces a re-read of the seen-record after "Mark all as read".
   const seen = user?.id ? seenRecord(user.id) : null;
   const unseenCount = seen
-    ? items.filter((item) => isUnseen(item.f, isDev, user.id, seen)).length
+    ? items.filter((item) => isUnseen(item.f, isDev, user.id, seen, false))
+        .length
     : 0;
 
   return (
@@ -82,14 +85,18 @@ export default function MobileNotifications() {
           </p>
         ) : (
           items.map(({ f, note }) => {
-            const unseen = seen ? isUnseen(f, isDev, user.id, seen) : false;
+            const unseen = seen
+              ? isUnseen(f, isDev, user.id, seen, false)
+              : false;
             return (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => navigate(`/m/tiket/${f.id}`)}
                 className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left ${
-                  unseen ? "border-blue-200 bg-blue-50/60" : "border-slate-200 bg-white"
+                  unseen
+                    ? "border-blue-200 bg-blue-50/60"
+                    : "border-slate-200 bg-white"
                 }`}
               >
                 <span

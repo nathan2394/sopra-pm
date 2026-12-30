@@ -4,8 +4,9 @@ import { ChatCircle, ClipboardText } from "@phosphor-icons/react";
  * Detail / Messages switch. On wide screens it hangs off the left edge of the
  * drawer (the drawer is `fixed`, so the tabs can sit outside the panel); on a
  * phone there is no room beside the drawer, so it becomes a row under the header.
+ * inline: selalu baris di bawah header (halaman HP, bukan drawer).
  */
-export default function DrawerTabs({ tab, onChange, count }) {
+export default function DrawerTabs({ tab, onChange, count, inline = false }) {
   const items = [
     { key: "detail", label: "Detail", Icon: ClipboardText },
     { key: "messages", label: "Messages", Icon: ChatCircle },
@@ -18,7 +19,7 @@ export default function DrawerTabs({ tab, onChange, count }) {
   return (
     <>
       {/* Penanda setinggi 0 tepat di bawah header: tab ikut turun bila header lebih tinggi. */}
-      <div className="relative hidden h-0 sm:block">
+      <div className={inline ? "hidden" : "relative hidden h-0 sm:block"}>
         {/* Tab aktif menempel ke panel tanpa garis kanan sehingga menyatu; tab lain lebih gelap, seolah di belakang panel. */}
         <div
           role="tablist"
@@ -54,7 +55,9 @@ export default function DrawerTabs({ tab, onChange, count }) {
       </div>
       <div
         role="tablist"
-        className="flex gap-1 border-b border-slate-200 px-4 sm:hidden"
+        className={`flex gap-1 border-b border-slate-200 px-4 ${
+          inline ? "bg-white" : "sm:hidden"
+        }`}
       >
         {items.map(({ key, label }) => (
           <button

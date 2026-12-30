@@ -222,11 +222,6 @@ export const savePresentationQa = (presentationId, items) =>
   client
     .put(`/presentations/${presentationId}/qa`, { items })
     .then((r) => r.data);
-
-export const fetchPresentationQaCounts = (week) =>
-  client
-    .get("/presentations/qa-counts", { params: { week } })
-    .then((r) => r.data);
 // Answering from the dashboard; an empty answer puts the question back to open.
 export const answerPresentationQa = (presentationId, qaId, answer) =>
   client
@@ -270,6 +265,9 @@ export const fetchIdeaStats = (period) =>
   client.get("/ideas/stats", { params: { period } }).then((r) => r.data);
 export const fetchIdeas = (period) =>
   client.get("/ideas", { params: { period } }).then((r) => r.data);
+// Tanda shortlist dan catatan tim: { is_shortlisted?, team_note? }.
+export const updateIdea = (id, data) =>
+  client.patch(`/ideas/${id}`, data).then((r) => r.data);
 export const fetchIdeaSummary = (period) =>
   client.get("/ideas/summaries", { params: { period } }).then((r) => r.data);
 export const requestIdeaSummary = (period) =>

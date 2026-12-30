@@ -64,9 +64,10 @@ const emptyForm = {
   title: "",
   description: "",
   url: "",
-  // [{ question, answer }] in the order they are shown. Filed with the
-  // recording here; the weekly dashboard's Q&A tab only reads them.
+  // [{ question, answer }] in the order they are shown; null until the Q&A of
+  // the recording being edited has loaded.
   qa: [],
+  qaFailed: false,
 };
 
 export default function WeeklyPresenter() {
@@ -143,22 +144,28 @@ export default function WeeklyPresenter() {
         description: form.description.trim() || null,
         url: form.url.trim(),
       };
-      // The Q&A hangs off the recording, so it can only be saved once there
-      // is an id to hang it on — on create that means after the POST.
       const saved = form.id
         ? await updatePresentation(form.id, payload)
         : await createPresentation(payload);
-      const presentationId = form.id || saved?.id;
-
-      // Only touch the Q&A when there is something to say, so editing a
-      // recording that never had any does not fire a pointless empty save.
-      if (presentationId && (form.qa.length > 0 || form.id)) {
-        await savePresentationQa(
-          presentationId,
-          form.qa
-            .map((q) => ({ question: (q.question || "").trim(), answer: (q.answer || "").trim() }))
-            .filter((q) => q.question.length > 0),
-        );
+      // The Q&A hangs off the recording, so on create it needs the new id. The
+      // save replaces the whole list: one that never loaded must not be sent,
+      // or it would wipe what is there.
+      if (form.qa && (form.qa.length > 0 || form.id)) {
+        const presentationId = form.id || saved.id;
+        try {
+          await savePresentationQa(
+            presentationId,
+            form.qa
+              .map((q) => ({ question: q.question.trim(), answer: q.answer.trim() }))
+              .filter((q) => q.question.length > 0),
+          );
+        } catch {
+          // Kept open as an edit, so saving again does not add it twice.
+          setForm((f) => ({ ...f, id: presentationId }));
+          toast.error("The recording was saved, but its Q&A was not. Save again to retry.");
+          await load(week);
+          return;
+        }
       }
       toast.success(form.id ? "Presentation updated" : "Presentation added");
       setForm(emptyForm);
@@ -189,19 +196,17 @@ export default function WeeklyPresenter() {
       title: row.title || "",
       description: row.description || "",
       url: row.url || "",
-      qa: [],
+      qa: null,
+      qaFailed: false,
     });
-    // Fetched after the form is already open: the recording's own fields are
-    // in hand, and a slow or failed Q&A read should not hold them back.
+    // Only fills a form still waiting on this recording.
+    const settle = (patch) =>
+      setForm((f) => (f.id === row.id && f.qa === null ? { ...f, ...patch } : f));
     try {
       const qa = await fetchPresentationQa(row.id);
-      setForm((f) =>
-        f.id === row.id
-          ? { ...f, qa: (qa || []).map((q) => ({ question: q.question, answer: q.answer || "" })) }
-          : f,
-      );
+      settle({ qa: (qa || []).map((q) => ({ question: q.question, answer: q.answer || "" })) });
     } catch {
-      toast.error("Could not load the Q&A for this recording");
+      settle({ qaFailed: true });
     }
   };
 
@@ -360,24 +365,33 @@ export default function WeeklyPresenter() {
             />
           </div>
 
-          {/* Q&A filed with the recording. Read-only on the weekly dashboard,
-              so this form is the only place it is written. */}
           <div data-testid="presenter-qa">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-mono uppercase tracking-widest text-slate-500">
                 Q&amp;A
               </Label>
-              <button
-                type="button"
-                onClick={addQa}
-                className="text-xs font-semibold text-[#0033CC] hover:underline"
-                data-testid="presenter-qa-add"
-              >
-                + Add question
-              </button>
+              {form.qa && (
+                <button
+                  type="button"
+                  onClick={addQa}
+                  className="text-xs font-semibold text-[#0033CC] hover:underline"
+                  data-testid="presenter-qa-add"
+                >
+                  + Add question
+                </button>
+              )}
             </div>
 
-            {form.qa.length === 0 ? (
+            {!form.qa ? (
+              <p
+                className={`text-xs mt-1 ${form.qaFailed ? "text-red-600" : "text-slate-400"}`}
+                data-testid="presenter-qa-pending"
+              >
+                {form.qaFailed
+                  ? "Could not load the Q&A. Saving will leave it as it is; press Edit again to retry."
+                  : "Loading Q&A…"}
+              </p>
+            ) : form.qa.length === 0 ? (
               <p className="text-xs text-slate-400 mt-1">
                 Questions raised about this recording, answered here so management can read
                 them on the dashboard.

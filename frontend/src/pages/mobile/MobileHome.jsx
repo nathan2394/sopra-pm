@@ -29,6 +29,7 @@ import { dateOf, statusOf, summarizeProject } from "@/lib/qaScore";
 import { Button } from "@/components/ui/button";
 import { canAskReporter } from "@/components/AskReporter";
 import RetestActions from "@/components/mobile/RetestActions";
+import NotificationButton from "@/components/mobile/NotificationButton";
 import ScoreBreakdown from "@/components/mobile/ScoreBreakdown";
 import ScoreRing from "@/components/mobile/ScoreRing";
 import { timeAgo } from "@/components/mobile/ticketUi";
@@ -265,6 +266,8 @@ export default function MobileHome() {
             {today}
           </p>
         </div>
+        <div className="flex items-center gap-2">
+        <NotificationButton />
         <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
           {initials}
           <span
@@ -274,6 +277,7 @@ export default function MobileHome() {
             title={online ? "Online" : "Offline"}
             data-testid="mobile-online-dot"
           />
+        </div>
         </div>
       </header>
 

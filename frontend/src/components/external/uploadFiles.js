@@ -1,5 +1,6 @@
 import { compressImages } from "@/lib/compressImage";
-import { uploadExternalAttachments } from "@/lib/externalApi";
+import { addExternalNote, uploadExternalAttachments } from "@/lib/externalApi";
+import { fileLine } from "@/components/chat/ChatBody";
 
 // Batas per temuan di API (MaxAttachmentsPerFinding).
 export const MAX_FILES = 10;
@@ -26,4 +27,35 @@ export async function uploadFiles(findingId, files) {
     }
   }
   return failed;
+}
+
+/**
+ * Pelapor mengirim file lewat chat: file disimpan sebagai lampiran temuan, lalu
+ * satu pesan berisi "📎 nama (#id)" per file supaya tampil di percakapan.
+ * Mengembalikan { detail, failed }; detail null bila tidak ada file yang tersimpan.
+ */
+export async function sendFilesToChat(findingId, files) {
+  const failed = [];
+  const saved = [];
+  for (const file of files) {
+    try {
+      const rows = await uploadExternalAttachments(
+        findingId,
+        await compressImages([file]),
+      );
+      saved.push(...rows);
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      failed.push({
+        name: file.name,
+        message: typeof detail === "string" ? detail : "Upload failed.",
+      });
+    }
+  }
+  if (!saved.length) return { detail: null, failed };
+  const detail = await addExternalNote(
+    findingId,
+    saved.map(fileLine).join("\n"),
+  );
+  return { detail, failed };
 }

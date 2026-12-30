@@ -5,7 +5,6 @@ import {
   fetchPresentationCommentCounts,
   createPresentationComment,
   fetchPresentationQa,
-  fetchPresentationQaCounts,
   answerPresentationQa,
 } from "@/lib/api";
 import WeeklyReportView from "@/components/WeeklyReportView";
@@ -52,16 +51,7 @@ export default function WeeklySummary() {
     [],
   );
 
-  // Signed in, so an open question can be answered from here as well as from
-  // the Weekly Presenter page.
-  const qa = useMemo(
-    () => ({
-      list: fetchPresentationQa,
-      counts: fetchPresentationQaCounts,
-      answer: answerPresentationQa,
-    }),
-    [],
-  );
+  const qa = useMemo(() => ({ list: fetchPresentationQa, answer: answerPresentationQa }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +74,7 @@ export default function WeeklySummary() {
         error={error}
         onPrev={() => setWeekStart(addDays(weekStart, -7))}
         onNext={() => setWeekStart(addDays(weekStart, 7))}
+        onGoToWeek={(day) => setWeekStart(mondayOf(new Date(`${day}T00:00:00`)))}
         comments={comments}
         qa={qa}
       />

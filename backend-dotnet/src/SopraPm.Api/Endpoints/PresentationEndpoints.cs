@@ -138,7 +138,7 @@ public static class PresentationEndpoints
         return api;
     }
 
-    private const string SelectSql = """
+    internal const string SelectSql = """
         SELECT w.Id, w.ProjectId, w.PresenterId, w.WeekStart, w.Title, w.[Description],
                w.VideoUrl, w.VideoId, w.SortOrder, w.CreatedAt, w.UpdatedAt,
                p.Name AS ProjectName, p.Code AS ProjectCode, p.Color AS ProjectColor,
@@ -148,7 +148,7 @@ public static class PresentationEndpoints
           LEFT JOIN dbo.TeamMembers m  ON m.Id = w.PresenterId
         """;
 
-    private static string? Trimmed(string? value) =>
+    internal static string? Trimmed(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>
@@ -156,7 +156,7 @@ public static class PresentationEndpoints
     /// so that two people entering "this week" on different days land on the
     /// same row, whatever the server's first-day-of-week happens to be.
     /// </summary>
-    private static DateTime? MondayOf(string? date)
+    internal static DateTime? MondayOf(string? date)
     {
         if (string.IsNullOrWhiteSpace(date)) return null;
         if (!DateTime.TryParse(date, System.Globalization.CultureInfo.InvariantCulture,
@@ -165,20 +165,20 @@ public static class PresentationEndpoints
         return MondayOf(parsed);
     }
 
-    private static DateTime? MondayOf(DateTime value)
+    internal static DateTime? MondayOf(DateTime value)
     {
         var offset = ((int)value.DayOfWeek + 6) % 7; // Sunday counts as the 7th day
         return value.Date.AddDays(-offset);
     }
 
-    private static async Task EnsureProjectAsync(Db db, int projectId)
+    internal static async Task EnsureProjectAsync(Db db, int projectId)
     {
         var exists = await db.FetchOneAsync<int?>(
             "SELECT TOP 1 Id FROM dbo.Projects WHERE Id=@p0", SqlParams.Positional(projectId));
         if (exists is null) throw ApiException.NotFound("Project not found");
     }
 
-    private static async Task<PresentationDto> FetchOneOrThrowAsync(Db db, int id)
+    internal static async Task<PresentationDto> FetchOneOrThrowAsync(Db db, int id)
     {
         var row = await db.FetchOneAsync<PresentationRow>(
             SelectSql + " WHERE w.Id=@p0", SqlParams.Positional(id))
