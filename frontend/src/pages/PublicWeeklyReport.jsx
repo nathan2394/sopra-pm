@@ -49,28 +49,46 @@ export default function PublicWeeklyReport() {
     const withKey = (extra = {}) =>
       new URLSearchParams({ ...extra, ...(key ? { k: key } : {}) }).toString();
     const read = (url) =>
-      fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable"))));
+      fetch(url).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error("unavailable")),
+      );
     return {
       comments: {
+        me: null, // the owner's notes carry no author_id
         list: (presentationId) =>
-          read(`${API}/public/presentations/${presentationId}/comments?${withKey()}`),
-        counts: (week) => read(`${API}/public/presentations/comment-counts?${withKey({ week })}`),
+          read(
+            `${API}/public/presentations/${presentationId}/comments?${withKey()}`,
+          ),
+        counts: (week) =>
+          read(
+            `${API}/public/presentations/comment-counts?${withKey({ week })}`,
+          ),
         create: (presentationId, body) =>
-          fetch(`${API}/public/presentations/${presentationId}/comments?${withKey()}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable")))),
+          fetch(
+            `${API}/public/presentations/${presentationId}/comments?${withKey()}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            },
+          ).then((r) =>
+            r.ok ? r.json() : Promise.reject(new Error("unavailable")),
+          ),
       },
       qa: {
         list: (presentationId) =>
           read(`${API}/public/presentations/${presentationId}/qa?${withKey()}`),
         answer: (presentationId, qaId, text) =>
-          fetch(`${API}/public/presentations/${presentationId}/qa/${qaId}?${withKey()}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ answer: text }),
-          }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("unavailable")))),
+          fetch(
+            `${API}/public/presentations/${presentationId}/qa/${qaId}?${withKey()}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ answer: text }),
+            },
+          ).then((r) =>
+            r.ok ? r.json() : Promise.reject(new Error("unavailable")),
+          ),
       },
     };
   }, [key]);
@@ -82,7 +100,10 @@ export default function PublicWeeklyReport() {
     const qs = new URLSearchParams({ from, to, ...(key ? { k: key } : {}) });
     fetch(`${API}/public/weekly?${qs}`)
       .then(async (r) => {
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Report unavailable");
+        if (!r.ok)
+          throw new Error(
+            (await r.json().catch(() => ({}))).detail || "Report unavailable",
+          );
         return r.json();
       })
       .then((d) => !cancelled && setData(d))

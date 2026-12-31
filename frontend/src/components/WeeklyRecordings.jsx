@@ -141,12 +141,13 @@ export default function WeeklyRecordings({
     playerBox.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, []);
 
-  // The report sends every recording ever filed; this panel is about one week.
+  // The report sends every recording ever filed; this panel is about one week,
+  // newest first. Ids are handed out in the order recordings are added.
   const recordings = useMemo(
     () =>
-      (presentations || []).filter(
-        (p) => p.week_start >= from && p.week_start <= to,
-      ),
+      (presentations || [])
+        .filter((p) => p.week_start >= from && p.week_start <= to)
+        .sort((a, b) => b.id - a.id),
     [presentations, from, to],
   );
 
@@ -890,6 +891,8 @@ function InlineReply({
   placeholder,
   initial = "",
   label = "Reply",
+  // The label while the box is empty, for a text that may be cleared.
+  emptyLabel,
   onSubmit,
   onCancel,
   inputRef,
@@ -902,7 +905,7 @@ function InlineReply({
 
   const submit = async () => {
     const value = text.trim();
-    if (!value || saving) return;
+    if ((!value && !emptyLabel) || saving) return;
     setSaving(true);
     setError(null);
     try {
@@ -917,20 +920,22 @@ function InlineReply({
 
   return (
     <div className="mt-3">
-      <div className="flex items-center gap-2">
-        <input
+      <div className="flex flex-wrap items-end justify-end gap-2">
+        <textarea
           ref={inputRef}
+          rows={Math.min(6, Math.max(initial ? 3 : 1, text.split("\n").length))}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              submit();
+              // Clearing takes the button, never a stray Enter.
+              if (text.trim()) submit();
             }
           }}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#0033CC]"
+          className={`${onCancel ? "w-full" : "flex-1"} min-w-0 min-h-10 px-3 py-[9px] resize-none rounded-lg border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#0033CC]`}
           data-testid={inputTestId}
         />
         {onCancel && (
@@ -945,12 +950,12 @@ function InlineReply({
         <button
           type="button"
           onClick={submit}
-          disabled={!text.trim() || saving}
+          disabled={(!text.trim() && !emptyLabel) || saving}
           className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-[#0033CC] text-white text-sm font-semibold disabled:opacity-50 hover:bg-[#0028A3]"
           data-testid={sendTestId}
         >
           <PaperPlaneTilt size={16} weight="bold" />
-          {saving ? "Sending…" : label}
+          {saving ? "Sending…" : (!text.trim() && emptyLabel) || label}
         </button>
       </div>
       {error && <div className="text-xs text-red-600 mt-1">{error}</div>}
@@ -1029,6 +1034,7 @@ function QaItem({ row, asker, projectCode, onAnswer }) {
             key={editing ? "edit" : "new"}
             initial={editing ? row.answer : ""}
             label={editing ? "Save" : "Reply"}
+            emptyLabel={editing ? "Clear answer" : undefined}
             placeholder="Input answer…"
             onSubmit={async (text) => {
               await onAnswer(text);
@@ -1245,6 +1251,7 @@ function CommentThread({ video, comments, onChanged, pausedAt, onSeek }) {
         >
           <Comment
             comment={c}
+            me={comments?.me}
             onSeek={onSeek}
             onReply={
               canComment
@@ -1361,14 +1368,16 @@ function CommentCard({ comment, nested = false, onSeek, onReply, children }) {
   );
 }
 
-function Comment({ comment, onReply, onSeek }) {
+function Comment({ comment, me, onReply, onSeek }) {
   const replies = comment.replies || [];
   const messages = [comment, ...replies];
-  // The box answers the newest message unless another one was picked; the
-  // message answered decides who is notified.
+  // The box answers the newest message by someone else unless another one was
+  // picked; the message answered decides who is notified.
   const [pickedId, setPickedId] = useState(null);
-  const target =
-    messages.find((m) => m.id === pickedId) || messages[messages.length - 1];
+  const latest =
+    [...messages].reverse().find((m) => m.author_id !== me) ||
+    messages[messages.length - 1];
+  const target = messages.find((m) => m.id === pickedId) || latest;
   const inputRef = useRef(null);
 
   const pick = (m) => {
@@ -1397,7 +1406,7 @@ function Comment({ comment, onReply, onSeek }) {
       {onReply && (
         <>
           {pickedId !== null &&
-            target.id !== messages[messages.length - 1].id && (
+            target.id !== latest.id && (
               <div className="mt-3 -mb-1 flex items-center gap-1.5 text-xs text-slate-500">
                 ↪ Replying to{" "}
                 <span className="font-semibold">{targetName}</span>

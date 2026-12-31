@@ -106,7 +106,7 @@ public static class PresentationQaEndpoints
     /// <summary>
     /// The same list for the unauthenticated management link. The reader is the
     /// owner, who is not signed in, so they may answer a question here (shown to
-    /// the presenter as "Pak Bagio"); questions themselves are only written by the
+    /// the presenter as "Pak Subagio"); questions themselves are only written by the
     /// presenter on the Weekly Presenter page.
     /// </summary>
     public static RouteGroupBuilder MapPublicPresentationQaEndpoints(this RouteGroupBuilder pub)

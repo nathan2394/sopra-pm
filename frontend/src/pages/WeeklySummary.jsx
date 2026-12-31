@@ -7,6 +7,7 @@ import {
   fetchPresentationQa,
   answerPresentationQa,
 } from "@/lib/api";
+import { useAuth } from "@/lib/AuthContext";
 import WeeklyReportView from "@/components/WeeklyReportView";
 
 const iso = (d) =>
@@ -33,6 +34,7 @@ const addDays = (d, n) => {
  * never drift apart — only the way the data is fetched differs.
  */
 export default function WeeklySummary() {
+  const { user } = useAuth();
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -40,15 +42,16 @@ export default function WeeklySummary() {
   const from = iso(weekStart);
   const to = useMemo(() => iso(addDays(weekStart, 6)), [weekStart]);
 
-  // Signed in, so the composer is live. Static, so the report does not see a
-  // new adapter object on every render.
+  // Signed in, so the composer is live. Memoized, so the report does not see a
+  // new adapter object on every render. `me` tells own notes from others'.
   const comments = useMemo(
     () => ({
       list: fetchPresentationComments,
       counts: fetchPresentationCommentCounts,
       create: createPresentationComment,
+      me: user?.id ?? null,
     }),
-    [],
+    [user?.id],
   );
 
   const qa = useMemo(() => ({ list: fetchPresentationQa, answer: answerPresentationQa }), []);

@@ -288,7 +288,7 @@ public static class PresentationCommentEndpoints
         return pub;
     }
 
-    internal const string OwnerName = "Pak Bagio";
+    internal const string OwnerName = "Pak Subagio";
     private const int MaxPublicBody = 2000;
 
     /// <summary>
