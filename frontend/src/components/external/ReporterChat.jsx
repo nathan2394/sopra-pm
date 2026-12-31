@@ -50,6 +50,7 @@ export default function ReporterChat({
     <ChatWidget
       findings={findings}
       side="reporter"
+      includeEmpty
       metaOf={(f) => [f.bug_ref, f.project_name, f.status]}
       onSend={send}
       onAttach={attach}

@@ -86,6 +86,7 @@ export default function TeamChat({
     <ChatWidget
       findings={external}
       side="team"
+      includeEmpty
       reporterName={(f) => f.reported_by_name}
       metaOf={(f) => [f.bug_ref, f.project_name, f.reported_by_name]}
       onSend={send}

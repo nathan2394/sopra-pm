@@ -6,6 +6,7 @@ import {
   CaretDown,
   CaretUp,
   ChatCircle,
+  Check,
   MagnifyingGlass,
   X,
 } from "@phosphor-icons/react";
@@ -44,6 +45,8 @@ const preview = (text = "", max = 120) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max).trimEnd()}…` : flat;
 };
+
+const isClosed = (f) => (f.status === "Closed" ? 1 : 0);
 
 const shortTime = (at) => {
   if (!at) return "";
@@ -85,6 +88,8 @@ function Count({ value, tone = "bg-red-600", testId }) {
  * storageKey: tempat tanda "sudah dibaca" di browser ini.
  * onUnreadChange(n): jumlah percakapan belum dibaca, untuk tombol di luar.
  * hidden: sembunyikan sementara (mis. saat drawer terbuka) tanpa melepas state.
+ * includeEmpty: tiket yang belum punya pesan ikut tampil, supaya chat bisa
+ *   dimulai dari sini tanpa membuka drawer dulu.
  */
 export default function ChatWidget({
   findings,
@@ -101,6 +106,7 @@ export default function ChatWidget({
   onOpenChange,
   onUnreadChange,
   hidden = false,
+  includeEmpty = false,
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -144,31 +150,50 @@ export default function ChatWidget({
   const conversations = useMemo(() => {
     const record = seen || { baseline: new Date().toISOString(), seen: {} };
     const baseline = new Date(record.baseline);
-    return findings
-      .map((f) => {
-        const messages = splitLog(f.description).messages;
-        if (!messages.length) return null;
-        const last = messages[messages.length - 1];
-        const others = messages.filter(isOther);
-        // Dihitung dari jumlah pesan yang sudah dibaca, bukan jam: jam di
-        // Finding log hanya sampai menit.
-        const readCount = record.seen[f.id];
-        const unread =
-          typeof readCount === "number"
-            ? Math.max(0, others.length - readCount)
-            : others.filter((m) => wibTime(m.time) > baseline).length;
-        return {
-          finding: f,
-          messages,
-          last,
-          lastAt: wibTime(last.time),
-          otherCount: others.length,
-          unread,
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
-  }, [findings, seen, side]);
+    return (
+      findings
+        .map((f) => {
+          const messages = splitLog(f.description).messages;
+          if (!messages.length)
+            return includeEmpty
+              ? {
+                  finding: f,
+                  messages,
+                  last: null,
+                  lastAt: null,
+                  otherCount: 0,
+                  unread: 0,
+                }
+              : null;
+          const last = messages[messages.length - 1];
+          const others = messages.filter(isOther);
+          // Dihitung dari jumlah pesan yang sudah dibaca, bukan jam: jam di
+          // Finding log hanya sampai menit.
+          const readCount = record.seen[f.id];
+          const unread =
+            typeof readCount === "number"
+              ? Math.max(0, others.length - readCount)
+              : others.filter((m) => wibTime(m.time) > baseline).length;
+          return {
+            finding: f,
+            messages,
+            last,
+            lastAt: wibTime(last.time),
+            otherCount: others.length,
+            unread,
+          };
+        })
+        .filter(Boolean)
+        // Yang sudah Closed selalu di bawah; sisanya pesan terbaru dulu, lalu
+        // tiket tanpa pesan (terbaru dulu).
+        .sort(
+          (a, b) =>
+            isClosed(a.finding) - isClosed(b.finding) ||
+            (b.lastAt || 0) - (a.lastAt || 0) ||
+            b.finding.id - a.finding.id,
+        )
+    );
+  }, [findings, seen, side, includeEmpty]);
 
   const totalUnread = conversations.filter((c) => c.unread > 0).length;
   const active = conversations.find((c) => c.finding.id === activeId);
@@ -382,27 +407,44 @@ export default function ChatWidget({
           <p className="px-6 py-10 text-center text-sm text-slate-500">
             {conversations.length === 0
               ? side === "team"
-                ? "No conversations with reporters yet. Questions you send from a ticket appear here."
-                : "No messages yet. When the team asks about a report, it appears here."
+                ? includeEmpty
+                  ? "No reporter findings to chat about yet."
+                  : "No conversations with reporters yet. Questions you send from a ticket appear here."
+                : includeEmpty
+                  ? "No reports yet."
+                  : "No messages yet. When the team asks about a report, it appears here."
               : filter === "unread" && !search.trim()
                 ? "You're all caught up."
                 : "No conversations match your search."}
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {visible.map((c) => {
+            {visible.map((c, i) => {
               const f = c.finding;
-              const lastFrom = fromReporter(c.last)
-                ? side === "reporter"
-                  ? "You"
-                  : reporterName(f) || "Reporter"
-                : c.last.sender || "Team";
+              const closed = isClosed(f) === 1;
+              // Judul kecil sekali, di atas tiket Closed pertama.
+              const firstClosed =
+                closed && (i === 0 || !isClosed(visible[i - 1].finding));
+              const lastFrom = !c.last
+                ? null
+                : fromReporter(c.last)
+                  ? side === "reporter"
+                    ? "You"
+                    : reporterName(f) || "Reporter"
+                  : c.last.sender || "Team";
               return (
                 <li key={f.id}>
+                  {firstClosed && (
+                    <div className="bg-slate-50 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Closed
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => openConversation(c)}
-                    className="block w-full px-4 py-3 text-left hover:bg-slate-50"
+                    className={`block w-full px-4 py-3 text-left hover:bg-slate-50 ${
+                      closed ? "bg-slate-50/60" : ""
+                    }`}
                     data-testid={`chat-conversation-${f.id}`}
                   >
                     <span className="flex items-baseline gap-2">
@@ -410,7 +452,9 @@ export default function ChatWidget({
                         className={`min-w-0 flex-1 truncate text-sm ${
                           c.unread
                             ? "font-semibold text-slate-900"
-                            : "font-medium text-slate-700"
+                            : closed
+                              ? "font-medium text-slate-500 line-through decoration-slate-300"
+                              : "font-medium text-slate-700"
                         }`}
                       >
                         {f.title}
@@ -427,17 +471,27 @@ export default function ChatWidget({
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-500">
                         {metaOf(f).filter(Boolean).join(" · ")}
                       </span>
-                      {f.status === "Closed" && (
-                        <span className="shrink-0 rounded bg-slate-100 px-1.5 text-[11px] text-slate-500">
+                      {closed && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 text-[11px] font-semibold text-emerald-700"
+                          data-testid={`chat-closed-${f.id}`}
+                        >
+                          <Check size={11} weight="bold" />
                           Closed
                         </span>
                       )}
                       <Count value={c.unread} tone="bg-blue-600" />
                     </span>
-                    <span className="mt-1 block truncate text-xs text-slate-500">
-                      <span className="text-slate-700">{lastFrom}:</span>{" "}
-                      {c.last.body}
-                    </span>
+                    {c.last ? (
+                      <span className="mt-1 block truncate text-xs text-slate-500">
+                        <span className="text-slate-700">{lastFrom}:</span>{" "}
+                        {c.last.body}
+                      </span>
+                    ) : (
+                      <span className="mt-1 block truncate text-xs italic text-slate-400">
+                        No messages yet · Start a conversation
+                      </span>
+                    )}
                     {c.unread > 0 && <span className="sr-only">(unread)</span>}
                   </button>
                 </li>
